@@ -12,7 +12,11 @@ import { myAssignments } from "@/lib/dal/stream-partners";
 import { hasPerm } from "@/lib/dal/guard";
 import { dueLabel, fmtDate } from "@/lib/format";
 import { formatMoney } from "@/lib/money";
-import { formatShown } from "@/lib/display-currency";
+import { convertMinor, formatShown } from "@/lib/display-currency";
+import { BarList } from "@/components/charts/BarList";
+import { Donut } from "@/components/charts/Donut";
+import { TrendChart } from "@/components/charts/LazyTrendChart";
+import { myCharts } from "@/lib/dal/partner-charts";
 import { chosenDisplay, suggestPerBase } from "@/lib/display-currency-server";
 import { CurrencySwitcher } from "@/components/partner/CurrencySwitcher";
 import { lastRates } from "@/lib/dal/partner-writes";
@@ -26,13 +30,14 @@ type Task = DashboardData["tasks"]["upcoming"][number];
 /** A partner's own page. Everything on it comes through lib/dal/scope.ts: only their streams and countries. */
 export default async function MyDashboardPage() {
   const actor = await requirePerm("stream_partner");
-  const [mine, d, tr] = await Promise.all([myAssignments(actor), myDashboard(actor), myTrends(actor)]);
+  const [mine, d, tr, ch] = await Promise.all([myAssignments(actor), myDashboard(actor), myTrends(actor), myCharts(actor)]);
   const canExport = hasPerm(actor, "stream_partner", "export");
   const base = d.baseCurrency;
   const rates = await lastRates(actor, base);
   const display = await chosenDisplay(base, mine.countries.map((c) => c.code), rates);
   const shown = display?.currency ?? base;
   const money = (minor: number) => formatShown(minor, base, display, { cents: false });
+  const conv = (minor: number) => convertMinor(minor, base, display).minor;
   const suggestions: Record<string, number> = {};
   for (const c of COMMON_CURRENCIES) {
     const v = suggestPerBase(rates, c);
@@ -135,6 +140,43 @@ export default async function MyDashboardPage() {
         <StatCard label="Open tasks" value={String(d.tasks.open)} noteTone={d.tasks.overdue ? "red" : "green"} note={d.tasks.overdue ? `${d.tasks.overdue} overdue` : "None overdue"} />
         <StatCard label="Profit margin, this month" value={o.revenueMonthBaseMinor ? `${Math.round((o.netMonthBaseMinor / o.revenueMonthBaseMinor) * 1000) / 10}%` : "No revenue"} detail="Net as a share of revenue" />
         <StatCard label="Payments due in 30 days" value={money(d.dueWithin30DaysBaseMinor)} detail="Subscriptions and renewals" />
+      </div>
+
+      <div className="mb-[var(--space-gap)] grid grid-cols-1 gap-cards @min-[60rem]:grid-cols-12">
+        <Card className="@min-[60rem]:col-span-8">
+          <CardHeader title="Revenue, expenses and profit" subtitle={`${mine.streams.map((s) => s.name).join(", ")} · by month, last 12 months`} />
+          <TrendChart
+            data={ch.monthly.map((m) => ({ month: m.month, revenue: conv(m.revenueBaseMinor), expenses: conv(m.expensesBaseMinor), profit: conv(m.profitBaseMinor) }))}
+            currency={shown}
+            label={`Your revenue, expenses and profit by month, ${ch.from} to ${ch.to}`}
+            partialLast={ch.lastMonthPartial}
+          />
+        </Card>
+        <Card className="@min-[60rem]:col-span-4">
+          <CardHeader title="Revenue by stream" subtitle="Paid, last 12 months" />
+          {ch.byStream.length === 0 ? (
+            <p className="text-sm text-muted">No paid revenue in this period.</p>
+          ) : (
+            <Donut caption="Your revenue by stream" centerLabel="12 months" currency={shown} items={ch.byStream.map((x) => ({ key: String(x.id), label: x.name, value: conv(x.totalBaseMinor) }))} />
+          )}
+        </Card>
+        {ch.countryCount > 1 && (
+          <Card className="@min-[60rem]:col-span-12">
+            <CardHeader title="Revenue by country" subtitle="Paid, last 12 months, your countries only" />
+            <BarList currency={shown} items={ch.byCountry.map((c) => ({ key: c.code, tag: c.code, label: c.name, value: conv(c.totalBaseMinor) }))} />
+          </Card>
+        )}
+      </div>
+
+      <div className="mb-[var(--space-gap)] grid grid-cols-1 gap-cards @min-[60rem]:grid-cols-2">
+        <Card>
+          <CardHeader title="Top clients" subtitle="Paid, last 12 months" />
+          <BarList currency={shown} items={ch.topClients.map((c) => ({ key: c.client, label: c.client, value: conv(c.totalBaseMinor) }))} />
+        </Card>
+        <Card>
+          <CardHeader title="Expenses by category" subtitle="Last 12 months, your streams only" />
+          <BarList currency={shown} items={ch.expensesByCategory.map((c) => ({ key: c.category, label: c.category, value: conv(c.totalBaseMinor) }))} />
+        </Card>
       </div>
 
       <div className="flex flex-col gap-[var(--space-gap)]">
