@@ -41,6 +41,10 @@ export type ProjectMoneyRow = {
   subNiche: string | null;
   leadName: string | null;
   currencies: CurrencyTotal[];
+  /** expenses tagged to this project, in the currency each was paid in */
+  expenseCurrencies: Array<{ currency: string; totalMinor: number }>;
+  /** the expenses part of the cost, in the base currency (the rest of the cost is employee pay) */
+  expensesBaseMinor: number;
   grossBaseMinor: number;
   pendingBaseMinor: number;
   deductionsBaseMinor: number;
@@ -119,10 +123,10 @@ async function compute(db: Db | Tx, conds: Conds, from: string, to: string): Pro
       .where(and(conds.income, inRange))
       .groupBy(incomeEntries.projectId, incomeEntries.currency),
     db
-      .select({ projectId: expenses.projectId, total: sql<string>`coalesce(sum(${expenses.amountBaseMinor}), 0)` })
+      .select({ projectId: expenses.projectId, currency: expenses.currency, own: sql<string>`coalesce(sum(${expenses.amountMinor}), 0)`, total: sql<string>`coalesce(sum(${expenses.amountBaseMinor}), 0)` })
       .from(expenses)
       .where(and(conds.expense, isNull(expenses.archivedAt), gte(expenses.expenseDate, from), lte(expenses.expenseDate, to)))
-      .groupBy(expenses.projectId),
+      .groupBy(expenses.projectId, expenses.currency),
     db
       .select({ projectId: plans.projectId, total: sql<string>`coalesce(sum(${pay.amountBaseMinor}), 0)` })
       .from(pay)
@@ -138,7 +142,7 @@ async function compute(db: Db | Tx, conds: Conds, from: string, to: string): Pro
     const inc = incomeRows.filter((r) => r.projectId === projectId);
     const grossBase = inc.reduce((a, r) => a + n(r.grossBase), 0);
     const netBase = inc.reduce((a, r) => a + n(r.netBase), 0);
-    const cost = n(expenseRows.find((r) => r.projectId === projectId)?.total) + (projectId ? n(payRows.find((r) => r.projectId === projectId)?.total) : 0);
+    const cost = expenseRows.filter((r) => r.projectId === projectId).reduce((a, r) => a + n(r.total), 0) + (projectId ? n(payRows.find((r) => r.projectId === projectId)?.total) : 0);
     return {
       projectId,
       name: "",
@@ -147,6 +151,8 @@ async function compute(db: Db | Tx, conds: Conds, from: string, to: string): Pro
       subNiche: null,
       leadName: null,
       currencies: inc.filter((r) => n(r.gross) > 0).map((r) => ({ currency: r.currency, grossMinor: n(r.gross), deductionsMinor: n(r.ded), netMinor: n(r.gross) - n(r.ded) })),
+      expenseCurrencies: expenseRows.filter((r) => r.projectId === projectId && n(r.own) > 0).map((r) => ({ currency: r.currency, totalMinor: n(r.own) })),
+      expensesBaseMinor: expenseRows.filter((r) => r.projectId === projectId).reduce((acc, r) => acc + n(r.total), 0),
       grossBaseMinor: grossBase,
       pendingBaseMinor: inc.reduce((a, r) => a + n(r.pendingBase), 0),
       deductionsBaseMinor: grossBase - netBase,
@@ -177,6 +183,8 @@ async function compute(db: Db | Tx, conds: Conds, from: string, to: string): Pro
     rows.push({
       ...row,
       currencies: strayIncome.filter((r) => n(r.gross) > 0).map((r) => ({ currency: r.currency, grossMinor: n(r.gross), deductionsMinor: n(r.ded), netMinor: n(r.gross) - n(r.ded) })),
+      expenseCurrencies: expenseRows.filter((r) => stray(r.projectId) && n(r.own) > 0).map((r) => ({ currency: r.currency, totalMinor: n(r.own) })),
+      expensesBaseMinor: cost,
       grossBaseMinor: grossBase,
       pendingBaseMinor: strayIncome.reduce((a, r) => a + n(r.pendingBase), 0),
       deductionsBaseMinor: grossBase - netBase,

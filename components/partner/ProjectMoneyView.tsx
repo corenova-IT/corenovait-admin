@@ -7,7 +7,7 @@ import { fmtDate } from "@/lib/format";
 import { formatMoney, minorToInput } from "@/lib/money";
 import { formatShown, type DisplayCurrency } from "@/lib/display-currency";
 import { marginPct } from "@/lib/dal/analytics";
-import type { MoneyEntry, MoneyOverview } from "@/lib/dal/project-money";
+import type { MoneyEntry, MoneyOverview, ProjectMoneyRow } from "@/lib/dal/project-money";
 
 type Action = (p: { ok?: string; error?: string }, fd: FormData) => Promise<{ ok?: string; error?: string }>;
 
@@ -61,6 +61,7 @@ export function ProjectMoneyView({ data, entries, saveDeductions, display = null
                         <div><dt className="text-muted">After taxes and fees</dt><dd className="text-ink">{m(r.netBaseMinor)}</dd></div>
                         <div><dt className="text-muted">Cost</dt><dd className="text-ink">{m(r.costBaseMinor)}</dd></div>
                       </dl>
+                      <SideBySide r={r} base={base} display={display} />
                     </summary>
                     <div className="mt-4 flex flex-col gap-4">
                       {mine.length === 0 ? (
@@ -93,5 +94,27 @@ export function ProjectMoneyView({ data, entries, saveDeductions, display = null
         )}
       </Card>
     </>
+  );
+}
+
+/**
+ * One box per project showing the currencies side by side: what came in (in the currency it was paid in), what it cost
+ * (in the currency each expense was paid in; employee pay is held in the base currency), and the profit in the
+ * base currency and in the currency chosen on the switcher. Rates are the ones typed on each entry.
+ */
+function SideBySide({ r, base, display }: { r: ProjectMoneyRow; base: string; display: DisplayCurrency | null }) {
+  const earned = r.currencies.map((c) => formatMoney(c.grossMinor, c.currency));
+  const spent = r.expenseCurrencies.map((c) => formatMoney(c.totalMinor, c.currency));
+  const pay = r.costBaseMinor - r.expensesBaseMinor;
+  if (pay > 0) spent.push(`${formatMoney(pay, base)} employee pay`);
+  if (!earned.length && !spent.length) return null;
+  const profit = [formatMoney(r.profitBaseMinor, base)];
+  if (display) profit.push(formatShown(r.profitBaseMinor, base, display));
+  return (
+    <div className="mt-3 grid gap-3 rounded-[14px] border border-line p-3 text-sm sm:grid-cols-3">
+      <div><div className="text-muted">Came in</div><div className="text-ink">{earned.length ? earned.map((x) => <div key={x}>{x}</div>) : "Nothing paid yet"}</div></div>
+      <div><div className="text-muted">Cost</div><div className="text-ink">{spent.length ? spent.map((x) => <div key={x}>{x}</div>) : "No costs"}</div></div>
+      <div><div className="text-muted">Profit</div><div className={r.profitBaseMinor < 0 ? "text-danger-text" : "text-ink"}>{profit.map((x) => <div key={x}>{x}</div>)}</div></div>
+    </div>
   );
 }

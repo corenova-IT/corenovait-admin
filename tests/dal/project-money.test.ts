@@ -144,6 +144,15 @@ describe("the revenue overview", () => {
     expect(m.totals).toMatchObject({ grossBaseMinor: 200_000, deductionsBaseMinor: 20_000, netBaseMinor: 180_000, expensesBaseMinor: 4000, profitBaseMinor: 176_000 });
   });
 
+  it("keeps each cost in the currency it was paid in, next to what came in, for the side-by-side box", async () => {
+    const a = await as(ids.a);
+    await fin.createExpense(await as(ids.owner), { expenseDate: today(), category: "Software", vendor: "PK tool", amount: "24000", currency: "PKR", fxRate: "0.0054", streamId: S.upwork, countryCode: "GB", projectId: P.mine });
+    const row = (await money.myProjectMoney(a)).rows.find((r) => r.projectId === P.mine)!;
+    expect(row.expenseCurrencies).toContainEqual({ currency: "PKR", totalMinor: 2_400_000 });
+    expect(row.expensesBaseMinor).toBe(row.costBaseMinor);
+    expect(row.currencies.map((c) => c.currency).sort()).toEqual(["AUD", "GBP"]);
+  });
+
   it("shows a partner nothing of other partners' streams or of a project the Owner hid", async () => {
     const m = await money.myProjectMoney(await as(ids.a));
     const text = JSON.stringify(m);

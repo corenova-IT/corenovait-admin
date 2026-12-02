@@ -377,7 +377,7 @@ Adds `projects.client_name`, `website_url`, `work_notes`, `status` (default `ong
 1. **Option A for income (my choice).** The project price is what you expect to earn. Payments you enter against the project count as received. The price alone is not counted as income, so reports and the dashboard still use real payments.
 2. **Custom stream is a label, not a real stream.** A real stream controls who can see what and is assigned by an admin, so a typed stream name is stored on the project as text. An admin can turn it into a real stream later.
 3. **A typed "Led by" name is plain text** (no login). Someone picked from the team is still a real person on the project.
-4. **Dashboard currency switcher:** built in run 11 (see below). **Still not built:** one box that shows the price, cost and profit in each currency side by side. Rates are still typed by people, as you decided. Say when you want these.
+4. **Dashboard currency switcher:** built in run 11 (see below). **Side-by-side box:** built in run 12. **Still not built:** (was) one box that shows the price, cost and profit in each currency side by side. Rates are still typed by people, as you decided. Say when you want these.
 5. **Saved options exist for the project form only.** Expense categories, streams and other dropdowns across the portal do not have "add your own" yet.
 6. **Rate guard is a warning on expenses and income** (not a block), and a block only on the project price.
 7. **Not clicked through in a browser.**
@@ -442,3 +442,6 @@ Project details, saved "add your own" lists, project manager and exchange-rate h
 
 ### Run 11 (2026-12-02)
 Dashboard currency switcher (report above). No migration. Typecheck clean; full suite 637 of 637 passed. Merged to `main` and deployed on request.
+
+### Run 12 (2026-12-02)
+Side-by-side currency box on every project in the Revenue overview (My Revenue overview and the admin one). No migration. Each project now shows three columns: **Came in** (each payment currency, e.g. US$2,400), **Cost** (each expense in the currency it was paid in, e.g. Rs 24,000, plus employee pay in the base currency), and **Profit** (in the base currency and, if the switcher is on, in the chosen currency). Profit is still worked out in the base currency from the rate typed on each entry, so it is only as accurate as those rates. Code: `expenseCurrencies` and `expensesBaseMinor` in `lib/dal/project-money.ts`, `SideBySide` in `components/partner/ProjectMoneyView.tsx`. One new test. Typecheck clean. Full suite 638 of 638 passed. Merged to `main` and deployed on request.
