@@ -12,6 +12,11 @@ import { myAssignments } from "@/lib/dal/stream-partners";
 import { hasPerm } from "@/lib/dal/guard";
 import { dueLabel, fmtDate } from "@/lib/format";
 import { formatMoney } from "@/lib/money";
+import { formatShown } from "@/lib/display-currency";
+import { chosenDisplay, suggestPerBase } from "@/lib/display-currency-server";
+import { CurrencySwitcher } from "@/components/partner/CurrencySwitcher";
+import { lastRates } from "@/lib/dal/partner-writes";
+import { COMMON_CURRENCIES } from "@/lib/display-currency";
 
 export const metadata = { title: "My dashboard" };
 
@@ -24,7 +29,15 @@ export default async function MyDashboardPage() {
   const [mine, d, tr] = await Promise.all([myAssignments(actor), myDashboard(actor), myTrends(actor)]);
   const canExport = hasPerm(actor, "stream_partner", "export");
   const base = d.baseCurrency;
-  const money = (minor: number) => formatMoney(minor, base, { cents: false });
+  const rates = await lastRates(actor, base);
+  const display = await chosenDisplay(base, mine.countries.map((c) => c.code), rates);
+  const shown = display?.currency ?? base;
+  const money = (minor: number) => formatShown(minor, base, display, { cents: false });
+  const suggestions: Record<string, number> = {};
+  for (const c of COMMON_CURRENCIES) {
+    const v = suggestPerBase(rates, c);
+    if (v) suggestions[c] = v;
+  }
 
   if (!d.hasData) {
     return (
@@ -76,7 +89,7 @@ export default async function MyDashboardPage() {
       cell: (p) => (
         <div>
           <p className="text-ink">{formatMoney(p.amountMinor, p.currency)}</p>
-          {p.currency !== base && <p className="text-xs text-muted">{formatMoney(p.amountBaseMinor, base)} in {base}</p>}
+          {p.currency !== shown && <p className="text-xs text-muted">{formatShown(p.amountBaseMinor, base, display)} in {shown}</p>}
         </div>
       ),
     },
@@ -92,7 +105,7 @@ export default async function MyDashboardPage() {
     <>
       <PageHeader
         title="My dashboard"
-        subtitle={`${mine.streams.map((s) => s.name).join(", ")} · ${mine.countries.map((c) => c.name).join(", ")} · in ${base}`}
+        subtitle={`${mine.streams.map((s) => s.name).join(", ")} · ${mine.countries.map((c) => c.name).join(", ")} · in ${shown}`}
         actions={
           <>
             <ButtonLink href="/my-dashboard/calendar" variant="secondary">Calendar</ButtonLink>
@@ -107,6 +120,8 @@ export default async function MyDashboardPage() {
           </>
         }
       />
+
+      <CurrencySwitcher base={base} current={display} suggestions={suggestions} />
 
       <div className="mb-[var(--space-gap)] grid grid-cols-1 gap-cards @min-[34rem]:grid-cols-2 @min-[60rem]:grid-cols-4">
         <StatCard label="Revenue this month" value={money(o.revenueMonthBaseMinor)} detail="Income that has been paid" />
@@ -124,7 +139,7 @@ export default async function MyDashboardPage() {
 
       <div className="flex flex-col gap-[var(--space-gap)]">
         <Card>
-          <CardHeader title="Compared with before" subtitle={`This month, quarter and year against the one before · in ${base}. The current period is still running.`} />
+          <CardHeader title="Compared with before" subtitle={`This month, quarter and year against the one before · in ${shown}. The current period is still running.`} />
           <DataTable caption="Comparison with the previous period" columns={trendColumns} rows={tr.trends} rowKey={(x) => x.period} />
         </Card>
         {canExport && (

@@ -1,6 +1,8 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
+import { DISPLAY_COOKIE, parsePerBase, serializeDisplay } from "@/lib/display-currency";
 import { z } from "zod";
 import { actorWithPerm, errorMessage } from "@/lib/auth/session";
 import * as emp from "@/lib/dal/partner-employees";
@@ -441,4 +443,24 @@ export async function saveActivity(_prev: PartnerState, fd: FormData): Promise<P
   } catch (e) {
     return { error: errorMessage(e) };
   }
+}
+
+/** Choose what currency to SHOW figures in (display only; stored amounts stay in the base currency). The rate is typed by the person. */
+export async function setDisplayCurrency(_prev: PartnerState, fd: FormData): Promise<PartnerState> {
+  const g = await actorWithPerm("stream_partner", "view");
+  if (!g.actor) return { error: g.error };
+  const currency = str(fd, "currency").trim().toUpperCase();
+  const perBase = parsePerBase(str(fd, "perBase"));
+  if (!/^[A-Z]{3}$/.test(currency)) return { error: "Choose a currency." };
+  if (!perBase) return { error: "Type how many of that currency 1 base currency is worth, for example 277.5." };
+  (await cookies()).set(DISPLAY_COOKIE, serializeDisplay({ currency, perBase }), { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true, secure: process.env.NODE_ENV === "production" });
+  return done(`Now showing ${currency}.`);
+}
+
+/** Go back to showing the base currency. */
+export async function clearDisplayCurrency(_prev: PartnerState, _fd: FormData): Promise<PartnerState> {
+  const g = await actorWithPerm("stream_partner", "view");
+  if (!g.actor) return { error: g.error };
+  (await cookies()).set(DISPLAY_COOKIE, "XXX:1", { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true, secure: process.env.NODE_ENV === "production" });
+  return done("Back to the base currency.");
 }

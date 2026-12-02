@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/ui/States";
 import { StatCard } from "@/components/ui/StatCard";
 import { fmtDate } from "@/lib/format";
 import { formatMoney, minorToInput } from "@/lib/money";
+import { formatShown, type DisplayCurrency } from "@/lib/display-currency";
 import { marginPct } from "@/lib/dal/analytics";
 import type { MoneyEntry, MoneyOverview } from "@/lib/dal/project-money";
 
@@ -14,9 +15,10 @@ type Action = (p: { ok?: string; error?: string }, fd: FormData) => Promise<{ ok
  * The revenue overview, shared by a partner (their own streams and countries) and by admins: per project the total
  * amount, what taxes and fees took off it, what was left, what the project cost us, and the profit.
  */
-export function ProjectMoneyView({ data, entries, saveDeductions }: { data: MoneyOverview; entries: MoneyEntry[]; saveDeductions: Action }) {
+export function ProjectMoneyView({ data, entries, saveDeductions, display = null }: { data: MoneyOverview; entries: MoneyEntry[]; saveDeductions: Action; display?: DisplayCurrency | null }) {
   const base = data.baseCurrency;
-  const m = (n: number) => formatMoney(n, base, { cents: false });
+  const shown = display?.currency ?? base;
+  const m = (n: number) => formatShown(n, base, display, { cents: false });
   const t = data.totals;
   const margin = (profit: number, revenue: number) => {
     const v = marginPct(profit, revenue);
@@ -35,7 +37,7 @@ export function ProjectMoneyView({ data, entries, saveDeductions }: { data: Mone
       {t.pendingBaseMinor > 0 && <p className="mb-4 text-sm text-muted">Income not paid yet (not counted above): {m(t.pendingBaseMinor)}.</p>}
 
       <Card>
-        <CardHeader title="By project" subtitle={`${data.from} to ${data.to} · in ${base}. A project's cost is the pay for people on it plus expenses tagged to it. Monthly salaries (${m(t.payNotInProjectsBaseMinor)}) are not tied to a project, so they are only in the Costs total above.`} />
+        <CardHeader title="By project" subtitle={`${data.from} to ${data.to} · in ${shown}. A project's cost is the pay for people on it plus expenses tagged to it. Monthly salaries (${m(t.payNotInProjectsBaseMinor)}) are not tied to a project, so they are only in the Costs total above.`} />
         {data.rows.length === 0 ? (
           <EmptyState title="No projects yet">Add a project and record some income to see it here.</EmptyState>
         ) : (
@@ -54,7 +56,7 @@ export function ProjectMoneyView({ data, entries, saveDeductions }: { data: Mone
                         <span className={r.profitBaseMinor < 0 ? "text-danger-text" : "text-ink"}>Profit {m(r.profitBaseMinor)}{margin(r.profitBaseMinor, r.grossBaseMinor) && <span className="ml-1 text-sm text-muted">({margin(r.profitBaseMinor, r.grossBaseMinor)} margin)</span>}</span>
                       </span>
                       <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
-                        <div><dt className="text-muted">Total amount</dt><dd className="text-ink">{r.currencies.length ? r.currencies.map((c) => formatMoney(c.grossMinor, c.currency)).join(" + ") : m(0)}{r.currencies.some((c) => c.currency !== base) && <span className="block text-xs text-muted">{m(r.grossBaseMinor)} in {base}</span>}</dd></div>
+                        <div><dt className="text-muted">Total amount</dt><dd className="text-ink">{r.currencies.length ? r.currencies.map((c) => formatMoney(c.grossMinor, c.currency)).join(" + ") : m(0)}{r.currencies.some((c) => c.currency !== shown) && <span className="block text-xs text-muted">{m(r.grossBaseMinor)} in {shown}</span>}</dd></div>
                         <div><dt className="text-muted">Taxes and fees</dt><dd className="text-ink">{m(r.deductionsBaseMinor)}</dd></div>
                         <div><dt className="text-muted">After taxes and fees</dt><dd className="text-ink">{m(r.netBaseMinor)}</dd></div>
                         <div><dt className="text-muted">Cost</dt><dd className="text-ink">{m(r.costBaseMinor)}</dd></div>

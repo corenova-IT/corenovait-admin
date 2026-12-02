@@ -377,10 +377,28 @@ Adds `projects.client_name`, `website_url`, `work_notes`, `status` (default `ong
 1. **Option A for income (my choice).** The project price is what you expect to earn. Payments you enter against the project count as received. The price alone is not counted as income, so reports and the dashboard still use real payments.
 2. **Custom stream is a label, not a real stream.** A real stream controls who can see what and is assigned by an admin, so a typed stream name is stored on the project as text. An admin can turn it into a real stream later.
 3. **A typed "Led by" name is plain text** (no login). Someone picked from the team is still a real person on the project.
-4. **Not built yet:** showing the whole dashboard in a chosen currency (AUD, USD, GBP, PKR) with a switcher, and one box that shows the price, cost and profit in each currency side by side. Rates are still typed by people, as you decided. Say when you want these.
+4. **Dashboard currency switcher:** built in run 11 (see below). **Still not built:** one box that shows the price, cost and profit in each currency side by side. Rates are still typed by people, as you decided. Say when you want these.
 5. **Saved options exist for the project form only.** Expense categories, streams and other dropdowns across the portal do not have "add your own" yet.
 6. **Rate guard is a warning on expenses and income** (not a block), and a block only on the project price.
 7. **Not clicked through in a browser.**
+
+## Currency switcher report (run 11): see the dashboard in AUD, USD, GBP, PKR
+
+Requested in chat. No migration and no database change: the choice is a cookie in the person's own browser.
+
+### What changed
+- **Switcher** on My dashboard and the Revenue overview: pick a currency, type the rate yourself ("1 AUD = 277.5 PKR"), press Show. Every figure on those two pages is then shown in that currency. "Back to AUD" returns to the base currency.
+- **Display only.** Saved amounts stay in the base currency (AUD); nothing is written to the database and no rate is looked up online. Amounts already in their own currency (an expense in PKR) keep showing as typed.
+- **Starting currency by country:** a partner with exactly one country (AU, GB, PK, US, NZ, CA, IN, AE, SG) starts in that country's currency, but only once a rate for it is known from a rate they typed on an earlier form. With no known rate they see the base currency until they type one. Several countries means the base currency.
+- **Where it applies:** My dashboard (cards, by stream, comparisons, upcoming payments) and My Revenue overview. Other Partner pages and the Owner pages still show the base currency.
+- Code: `lib/display-currency.ts`, `lib/display-currency-server.ts`, `components/partner/CurrencySwitcher.tsx`, `setDisplayCurrency` and `clearDisplayCurrency` in `app/(portal)/my-dashboard/actions.ts`. Tests: `tests/display-currency.test.ts` (5).
+
+### What I was unsure about (questions for you)
+1. **"If someone is in Pakistan they see PKR" uses the assigned country, not where they are.** I did not use their location or IP, because that is unreliable and would be a privacy question. Say if you want it.
+2. **The rate is per person and per browser** (a cookie), not shared. Two partners can use different rates. A shared company rate would need a table (a migration for review).
+3. **Every currency is treated as two decimals,** as the rest of the app does.
+4. **Not built yet:** the side-by-side box per project (price in the project currency, cost in the expense currency, profit in the chosen currency), and "add your own" on dropdowns outside the project form.
+5. **Not clicked through in a browser.**
 
 ## Run log
 
@@ -420,4 +438,7 @@ Follow-up (2026-11-21): renamed the old role's label to "Revenue-share partner" 
 Partner workspace, Phases 5 to 7 (calendar, comparisons and downloads, income, My streams, My outreach; report above). Migration file `drizzle/0017_partner_workspace.sql` (a file only). Typecheck clean; full suite **619 passed, 0 failed** (52 files). Nothing pushed or deployed.
 
 ### Run 10 (2026-12-02)
-Project details, saved "add your own" lists, project manager and exchange-rate helper (report above). Migration file `drizzle/0018_project_info.sql` (a file only). Typecheck clean; full suite first run 630 of 632 passed; the 2 failures (a field name and a page signature) were fixed and the 3 affected test files then passed (111 tests); a final full run was still going when this was deployed. Pushed to the feature branch only.
+Project details, saved "add your own" lists, project manager and exchange-rate helper (report above). Migration file `drizzle/0018_project_info.sql` (a file only). Typecheck clean; full suite first run 630 of 632 passed; the 2 failures (a field name and a page signature) were fixed and the 3 affected test files then passed (111 tests); the final full run passed (632 of 632). Pushed to the feature branch, then merged to `main` and deployed on request.
+
+### Run 11 (2026-12-02)
+Dashboard currency switcher (report above). No migration. Typecheck clean; full suite 637 of 637 passed. Merged to `main` and deployed on request.
