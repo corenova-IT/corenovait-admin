@@ -192,6 +192,7 @@ describe("guarded pages, opened by a staff user", () => {
     ["/my-dashboard/team (partners only)", () => import("@/app/(portal)/my-dashboard/team/page"), {}],
     ["/my-dashboard/projects (partners only)", () => import("@/app/(portal)/my-dashboard/projects/page"), {}],
     ["/my-dashboard/money (partners only)", () => import("@/app/(portal)/my-dashboard/money/page"), { searchParams: Promise.resolve({}) }],
+    ["/my-dashboard/calendar (partners only)", () => import("@/app/(portal)/my-dashboard/calendar/page"), { searchParams: Promise.resolve({}) }],
     ["/project-money (finance admins only)", () => import("@/app/(portal)/project-money/page"), { searchParams: Promise.resolve({}) }],
     ["/messages (partners and employees only)", () => import("@/app/(portal)/messages/page"), { searchParams: Promise.resolve({}) }],
     ["/partners/chats (admins only)", () => import("@/app/(portal)/partners/chats/page"), {}],

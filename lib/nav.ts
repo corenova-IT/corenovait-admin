@@ -20,6 +20,7 @@ export const NAV: NavItem[] = [
   { href: "/partner", label: "My earnings", icon: "payments", modules: ["partner"], search: "Search", group: "workspace" },
   { href: "/my-dashboard", label: "My dashboard", icon: "overview", modules: ["stream_partner"], search: "Search", group: "workspace" },
   { href: "/my-dashboard/money", label: "Revenue overview", icon: "finances", modules: ["stream_partner"], search: "Search", group: "workspace" },
+  { href: "/my-dashboard/calendar", label: "My calendar", icon: "calendar", modules: ["stream_partner"], search: "Search", group: "workspace" },
   { href: "/messages", label: "Messages", icon: "chat", modules: ["stream_partner", "employee"], search: "Search", group: "workspace" },
   { href: "/work", label: "My work", icon: "tasks", modules: ["employee"], search: "Search", group: "workspace" },
   { href: "/analytics", label: "Finances", icon: "finances", modules: ["finances"], search: "Search reports, clients, streams", group: "workspace" },

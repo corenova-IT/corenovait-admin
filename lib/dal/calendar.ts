@@ -12,7 +12,7 @@ export type { CalendarItem, EventDetail };
 import { localParts, toLocalInput, zonedToUtc } from "@/lib/zoned";
 import { actorRef, writeAudit } from "./audit";
 import { baseCurrency } from "./finance";
-import { AccessDenied, RuleError, hasPerm, requirePerm, scopeWhere, type Actor } from "./guard";
+import { AccessDenied, RuleError, assertCaller, hasPerm, requirePerm, scopeWhere, type Actor } from "./guard";
 import { companyTimezone } from "./marketing";
 import { paymentDueDates } from "./payments";
 import { taskDeadlines } from "./tasks";
@@ -31,8 +31,13 @@ import { avatarUrl } from "@/lib/avatar";
 const { events, eventAttendees, eventExceptions, users } = schema;
 
 const invitedTo = (db: Db | Tx, uid: string) => db.select({ id: eventAttendees.eventId }).from(eventAttendees).where(eq(eventAttendees.userId, uid));
-const eventScope = (db: Db | Tx, actor: Actor): SQL | undefined =>
-  scopeWhere(actor, "calendar", { owner: events.createdBy, assignedTo: (uid) => inArray(events.id, invitedTo(db, uid)) });
+/**
+ * `ownOnly` is for a Partner (lib/dal/partner-calendar.ts, which has already checked who they are): they have no
+ * calendar module, so their events are exactly the ones they created, with nobody invited.
+ */
+const eventScope = (db: Db | Tx, actor: Actor, ownOnly = false): SQL | undefined =>
+  ownOnly ? eq(events.createdBy, actor.userId) : scopeWhere(actor, "calendar", { owner: events.createdBy, assignedTo: (uid) => inArray(events.id, invitedTo(db, uid)) });
+const gate = (actor: Actor, action: "view" | "create" | "edit" | "delete" | "export", ownOnly: boolean) => (ownOnly ? assertCaller(actor) : requirePerm(actor, "calendar", action));
 const canChange = (actor: Actor, row: { createdBy: string }) => row.createdBy === actor.userId || actor.perms.calendar.scope === "all";
 
 // ---------------------------------------------------------------- reading
@@ -41,7 +46,7 @@ const hhmm = (p: { hour: number; minute: number }) => `${String(p.hour).padStart
 type EventRow = typeof events.$inferSelect;
 
 /** Where a range query finds events: one-offs that overlap it, and every series that could have an occurrence in it. */
-const overlapping = (fromUtc: Date, toUtc: Date, fromDate: string): SQL =>
+export const overlapping = (fromUtc: Date, toUtc: Date, fromDate: string): SQL =>
   or(
     and(eq(events.recurrence, "none"), lt(events.startsAt, toUtc), gte(events.endsAt, fromUtc)),
     and(ne(events.recurrence, "none"), lt(events.startsAt, toUtc), or(isNull(events.recurrenceUntil), gte(events.recurrenceUntil, addDays(fromDate, -31))))
@@ -68,12 +73,12 @@ function occurrence(e: EventRow, date: string, tz: string): { startsAt: Date; en
  * Events as calendar items. A repeating event becomes one item per occurrence
  * inside `range` (local dates); without a range it is returned once, as the series.
  */
-async function loadEvents(db: Db | Tx, actor: Actor, where: SQL | undefined, tz: string, opts: { range?: { from: string; to: string; fromUtc: Date; toUtc: Date }; limit?: number } = {}) {
+export async function loadEvents(db: Db | Tx, actor: Actor, where: SQL | undefined, tz: string, opts: { range?: { from: string; to: string; fromUtc: Date; toUtc: Date }; limit?: number; ownOnly?: boolean } = {}) {
   const rows = await db
     .select({ e: events, createdByName: users.fullName })
     .from(events)
     .leftJoin(users, eq(users.id, events.createdBy))
-    .where(and(eventScope(db, actor), where))
+    .where(and(eventScope(db, actor, opts.ownOnly), where))
     .orderBy(asc(events.startsAt), asc(events.title))
     .limit(opts.range ? 2000 : (opts.limit ?? 1000));
   const ids = rows.map((r) => r.e.id);
@@ -116,7 +121,7 @@ async function loadEvents(db: Db | Tx, actor: Actor, where: SQL | undefined, tz:
       endDate: end.date < start.date ? start.date : end.date,
       time: e.allDay ? null : hhmm(start),
       endTime: e.allDay ? null : hhmm(localParts(at.endsAt, tz)),
-      editable: hasPerm(actor, "calendar", "edit") && canChange(actor, e),
+      editable: (opts.ownOnly || hasPerm(actor, "calendar", "edit")) && canChange(actor, e),
       event: detail,
     };
     return { row: e, item, startsAt: at.startsAt };
@@ -334,10 +339,10 @@ async function detachOccurrence(tx: Tx, actor: Actor, row: EventRow, date: strin
   return id;
 }
 
-export async function createEvent(actor: Actor, input: EventInput): Promise<string> {
-  requirePerm(actor, "calendar", "create");
+export async function createEvent(actor: Actor, input: EventInput, ownOnly = false): Promise<string> {
+  gate(actor, "create", ownOnly);
   const db = getDb();
-  const { values, attendeeIds } = await eventValues(db, input);
+  const { values, attendeeIds } = await eventValues(db, ownOnly ? { ...input, attendeeIds: [] } : input);
   const id = crypto.randomUUID();
   await db.transaction(async (tx) => {
     await tx.insert(events).values({ id, ...values, createdBy: actor.userId });
@@ -347,23 +352,24 @@ export async function createEvent(actor: Actor, input: EventInput): Promise<stri
   return id;
 }
 
-async function lockForChange(tx: Tx, actor: Actor, id: string, verb: string) {
+async function lockForChange(tx: Tx, actor: Actor, id: string, verb: string, ownOnly = false) {
   const [row] = await tx.select().from(events).where(eq(events.id, id)).for("update");
   if (!row) throw new AccessDenied(`That event doesn't exist or isn't yours to ${verb}.`);
   if (!canChange(actor, row)) {
     // people who can see it (invited) get a clear reason; others learn nothing
-    const visible = (await tx.select({ id: events.id }).from(events).where(and(eq(events.id, id), eventScope(tx, actor)))).length > 0;
+    const visible = (await tx.select({ id: events.id }).from(events).where(and(eq(events.id, id), eventScope(tx, actor, ownOnly)))).length > 0;
     throw new AccessDenied(visible ? "Only the person who created this event can change it." : `That event doesn't exist or isn't yours to ${verb}.`);
   }
   return row;
 }
 
-export async function updateEvent(actor: Actor, id: string, input: EventInput, choice: SeriesChoice = {}) {
-  requirePerm(actor, "calendar", "edit");
+export async function updateEvent(actor: Actor, id: string, input: EventInput, choice: SeriesChoice = {}, ownOnly = false) {
+  gate(actor, "edit", ownOnly);
+  if (ownOnly) input = { ...input, attendeeIds: [] };
   const db = getDb();
   const tz = await companyTimezone(db);
   await db.transaction(async (tx) => {
-    const row = await lockForChange(tx, actor, id, "change");
+    const row = await lockForChange(tx, actor, id, "change", ownOnly);
     if (row.recurrence !== "none" && choice.scope === "one") {
       // just this occurrence: it becomes its own event, the series skips that date
       const date = await checkOccurrence(tx, row, choice.occurrence, tz);
@@ -390,13 +396,13 @@ export async function updateEvent(actor: Actor, id: string, input: EventInput, c
 }
 
 /** Drag to reschedule: moves the event to another day, keeping its local time and length. */
-export async function moveEvent(actor: Actor, id: string, toDate: string, opts: { occurrence?: string | null } = {}) {
-  requirePerm(actor, "calendar", "edit");
+export async function moveEvent(actor: Actor, id: string, toDate: string, opts: { occurrence?: string | null; ownOnly?: boolean } = {}) {
+  gate(actor, "edit", !!opts.ownOnly);
   if (!localDate.test(toDate)) throw new RuleError("Drop it on a day.");
   const db = getDb();
   const tz = await companyTimezone(db);
   await db.transaction(async (tx) => {
-    const row = await lockForChange(tx, actor, id, "move");
+    const row = await lockForChange(tx, actor, id, "move", !!opts.ownOnly);
     if (row.recurrence !== "none") {
       // dragging one occurrence of a series moves just that one
       const date = await checkOccurrence(tx, row, opts.occurrence, tz);
@@ -417,12 +423,12 @@ export async function moveEvent(actor: Actor, id: string, toDate: string, opts: 
   });
 }
 
-export async function deleteEvent(actor: Actor, id: string, choice: SeriesChoice = {}) {
-  requirePerm(actor, "calendar", "delete");
+export async function deleteEvent(actor: Actor, id: string, choice: SeriesChoice = {}, ownOnly = false) {
+  gate(actor, "delete", ownOnly);
   const db = getDb();
   const tz = await companyTimezone(db);
   await db.transaction(async (tx) => {
-    const row = await lockForChange(tx, actor, id, "delete");
+    const row = await lockForChange(tx, actor, id, "delete", ownOnly);
     const before = await snapshotOf(tx, id);
     if (row.recurrence !== "none" && choice.scope === "one") {
       const date = await checkOccurrence(tx, row, choice.occurrence, tz);
