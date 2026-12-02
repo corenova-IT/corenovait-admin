@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema, type Db, type Tx } from "@/lib/db";
 import { TASK_PRIORITIES, TASK_STATUSES } from "@/lib/work";
@@ -383,6 +383,23 @@ export async function myFormChoices(actor: Actor) {
     projects: projectRows,
     employees: employeeRows.map((e) => ({ id: e.id, name: e.name || e.email })),
     baseCurrency: base,
+    rates: await lastRates(actor, base),
     hasData: scope.hasData,
   };
+}
+
+/** The last exchange rate this person typed for each currency (expenses, income and project prices), newest wins. */
+export async function lastRates(actor: Actor, base: string): Promise<Record<string, string>> {
+  const db = getDb();
+  const [e, i, p] = await Promise.all([
+    db.select({ c: schema.expenses.currency, r: schema.expenses.fxRateToBase, at: schema.expenses.createdAt }).from(schema.expenses).where(eq(schema.expenses.createdBy, actor.userId)).orderBy(desc(schema.expenses.createdAt)).limit(60),
+    db.select({ c: schema.incomeEntries.currency, r: schema.incomeEntries.fxRateToBase, at: schema.incomeEntries.createdAt }).from(schema.incomeEntries).where(eq(schema.incomeEntries.createdBy, actor.userId)).orderBy(desc(schema.incomeEntries.createdAt)).limit(60),
+    db.select({ c: projects.priceCurrency, r: projects.priceFxRateToBase, at: projects.createdAt }).from(projects).where(and(eq(projects.createdBy, actor.userId), isNotNull(projects.priceCurrency))).orderBy(desc(projects.createdAt)).limit(60),
+  ]);
+  const out: Record<string, string> = {};
+  for (const row of [...e, ...i, ...p].sort((a, b) => b.at.getTime() - a.at.getTime())) {
+    if (!row.c || !row.r || row.c === base || out[row.c] || Number(row.r) === 1) continue;
+    out[row.c] = String(Number(row.r));
+  }
+  return out;
 }

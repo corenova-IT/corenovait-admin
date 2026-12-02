@@ -13,6 +13,7 @@ import { payInputFromForm } from "@/lib/pay-form";
 import * as w from "@/lib/dal/partner-writes";
 import * as inc from "@/lib/dal/partner-income";
 import * as mk from "@/lib/dal/partner-marketing";
+import * as pinfo from "@/lib/dal/project-info";
 import { inviteEmail, sendMail } from "@/lib/email";
 import { RuleError } from "@/lib/dal/guard";
 import { limiters, slowDown } from "@/lib/rate-limit";
@@ -114,8 +115,58 @@ export async function saveProject(_prev: PartnerState, fd: FormData): Promise<Pa
   if (id && !uuid.safeParse(id).success) return { error: "That no longer exists." };
   try {
     if (id) await pp.renameMyProject(g.actor, id, str(fd, "name"));
-    else await pp.createMyProject(g.actor, { streamId: Number(str(fd, "streamId")), name: str(fd, "name"), nicheId: str(fd, "nicheId"), subNicheId: str(fd, "subNicheId"), newSubNiche: str(fd, "newSubNiche"), leadUserId: str(fd, "leadUserId") || null });
+    else await pp.createMyProject(g.actor, { streamId: Number(str(fd, "streamId")), name: str(fd, "name"), nicheId: str(fd, "nicheId"), subNicheId: str(fd, "subNicheId"), newSubNiche: str(fd, "newSubNiche"), ...leadFrom(fd), ...infoFrom(fd) });
     return done(id ? "Project saved." : "Project added.");
+  } catch (e) {
+    return { error: errorMessage(e) };
+  }
+}
+
+/** "Led by": a person on the team (or empty for the partner), or a typed name when "Someone else" was picked. */
+function leadFrom(fd: FormData): { leadUserId: string | null; leadName: string | null } {
+  const pick = str(fd, "leadUserId");
+  if (pick === "__other") return { leadUserId: null, leadName: str(fd, "leadName") || null };
+  return { leadUserId: pick || null, leadName: null };
+}
+
+/** The shared project details exactly as typed. The server checks and cleans them. */
+function infoFrom(fd: FormData) {
+  return {
+    clientName: str(fd, "clientName"),
+    websiteUrl: str(fd, "websiteUrl"),
+    workNotes: str(fd, "workNotes"),
+    status: str(fd, "status"),
+    price: str(fd, "price"),
+    priceCurrency: str(fd, "priceCurrency"),
+    priceFxRate: str(fd, "priceFxRate"),
+    streamLabel: str(fd, "streamLabel"),
+    kindLabel: str(fd, "kindLabel"),
+  };
+}
+
+/** Client, website, status, price and "what we did" on one of THEIR projects. */
+export async function saveProjectInfo(_prev: PartnerState, fd: FormData): Promise<PartnerState> {
+  const g = await actorWithPerm("stream_partner", "edit");
+  if (!g.actor) return { error: g.error };
+  const id = uuid.safeParse(fd.get("id"));
+  if (!id.success) return { error: "That no longer exists." };
+  try {
+    await pp.setMyProjectInfo(g.actor, id.data, infoFrom(fd));
+    return done("Project details saved.");
+  } catch (e) {
+    return { error: errorMessage(e) };
+  }
+}
+
+/** Remove one of THEIR saved "add your own" entries from their lists (it is hidden, never deleted). */
+export async function removeSavedOption(_prev: PartnerState, fd: FormData): Promise<PartnerState> {
+  const g = await actorWithPerm("stream_partner", "edit");
+  if (!g.actor) return { error: g.error };
+  const id = uuid.safeParse(fd.get("optionId"));
+  if (!id.success) return { error: "That no longer exists." };
+  try {
+    await pinfo.archiveMyOption(g.actor, id.data);
+    return done("Removed from your saved list.");
   } catch (e) {
     return { error: errorMessage(e) };
   }
@@ -128,7 +179,7 @@ export async function saveProjectKind(_prev: PartnerState, fd: FormData): Promis
   const id = uuid.safeParse(fd.get("id"));
   if (!id.success) return { error: "That no longer exists." };
   try {
-    await pp.setMyProjectDetails(g.actor, id.data, { nicheId: str(fd, "nicheId"), subNicheId: str(fd, "subNicheId"), newSubNiche: str(fd, "newSubNiche"), leadUserId: str(fd, "leadUserId") || null });
+    await pp.setMyProjectDetails(g.actor, id.data, { nicheId: str(fd, "nicheId"), subNicheId: str(fd, "subNicheId"), newSubNiche: str(fd, "newSubNiche"), ...leadFrom(fd) });
     return done("Saved.");
   } catch (e) {
     return { error: errorMessage(e) };

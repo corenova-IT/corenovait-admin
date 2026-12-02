@@ -4,6 +4,8 @@ import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Field, FormMessage, Input, Select, Textarea } from "@/components/ui/Field";
 import { CHANNELS, CHANNEL_LABEL, OUTCOMES, OUTCOME_LABEL } from "@/lib/marketing";
+import { MoneyFields } from "@/components/partner/MoneyFields";
+import { PROJECT_STATUSES, PROJECT_STATUS_LABEL, type OptionKind, type SavedOption } from "@/lib/project-info";
 
 /** The three forms a partner uses: expenses, subscriptions and tasks. The server checks everything again. */
 export type PartnerState = { ok?: string; error?: string };
@@ -15,7 +17,11 @@ export type Choices = {
   projects: Array<{ id: string; name: string; streamId: number }>;
   employees: Array<{ id: string; name: string }>;
   baseCurrency: string;
+  /** the last exchange rate this person typed for each currency */
+  rates?: Record<string, string>;
 };
+
+export type OptionLists = Record<OptionKind, SavedOption[]>;
 
 function Msg({ state }: { state: PartnerState }) {
   if (state.error) return <FormMessage tone="error">{state.error}</FormMessage>;
@@ -72,15 +78,7 @@ export function ExpenseForm({ c, row, action, idPrefix }: { c: Choices; row?: Ex
       <Field label="Description" htmlFor={`${p}-desc`}>
         <Input id={`${p}-desc`} name="description" maxLength={500} defaultValue={row?.description} />
       </Field>
-      <Field label="Amount" htmlFor={`${p}-amount`}>
-        <Input id={`${p}-amount`} name="amount" inputMode="decimal" required defaultValue={row?.amount} />
-      </Field>
-      <Field label="Currency" htmlFor={`${p}-cur`}>
-        <Input id={`${p}-cur`} name="currency" maxLength={3} required defaultValue={row?.currency ?? c.baseCurrency} />
-      </Field>
-      <Field label={`Rate to ${c.baseCurrency}`} htmlFor={`${p}-fx`} hint="1 when the currency is the same">
-        <Input id={`${p}-fx`} name="fxRate" inputMode="decimal" defaultValue={row?.fxRateToBase ?? "1"} />
-      </Field>
+      <MoneyFields p={p} base={c.baseCurrency} rates={c.rates} defaults={{ amount: row?.amount, currency: row?.currency, rate: row?.fxRateToBase }} />
       <div className="flex items-end gap-2 pb-2">
         <input id={`${p}-rec`} type="checkbox" name="isRecurring" defaultChecked={row?.isRecurring} className="size-[18px] accent-[var(--accent)]" />
         <label htmlFor={`${p}-rec`} className="text-sm text-ink">Recurring</label>
@@ -284,8 +282,77 @@ export function NichePicker({ niches, nicheId, subNicheId, idPrefix }: { niches:
   );
 }
 
-/** Create a project (with its kind of work and lead), or rename one. */
-export function ProjectForm({ c, row, action, idPrefix, niches, leads }: { c: Choices; row?: { id: string; name: string }; action: PartnerAction; idPrefix: string; niches?: NicheChoice[]; leads?: LeadChoice[] }) {
+/** A text box that suggests what you saved before, and accepts anything new you type (it is saved for next time). */
+export function TypeOrPick({ id, name, label, options, hint, defaultValue, className }: { id: string; name: string; label: string; options: SavedOption[]; hint?: string; defaultValue?: string | null; className?: string }) {
+  return (
+    <Field label={label} htmlFor={id} hint={hint} className={className}>
+      <Input id={id} name={name} list={`${id}-list`} maxLength={200} defaultValue={defaultValue ?? ""} autoComplete="off" />
+      <datalist id={`${id}-list`}>
+        {options.map((o) => (
+          <option key={o.id} value={o.value} />
+        ))}
+      </datalist>
+    </Field>
+  );
+}
+
+/** Led by: me, someone on my team, or any name you type (saved for next time). */
+export function LeadPicker({ id, leads, saved, leadId, leadName }: { id: string; leads: LeadChoice[]; saved: SavedOption[]; leadId?: string | null; leadName?: string | null }) {
+  const [pick, setPick] = useState<string>(leadName ? "__other" : leadId && leads.some((l) => l.id === leadId) ? leadId : "");
+  return (
+    <>
+      <Field label="Led by" htmlFor={`${id}-lead`} hint="Me, someone on your team, or type any name.">
+        <Select id={`${id}-lead`} name="leadUserId" value={pick} onChange={(e) => setPick(e.target.value)}>
+          <option value="">Me</option>
+          {leads.map((l) => (
+            <option key={l.id} value={l.id}>{l.name}</option>
+          ))}
+          <option value="__other">Someone else (type a name)</option>
+        </Select>
+      </Field>
+      {pick === "__other" && <TypeOrPick id={`${id}-leadname`} name="leadName" label="Their name" options={saved} defaultValue={leadName} />}
+    </>
+  );
+}
+
+/** Status, client, website, price and the "what we did" notes. Shared by the add form and the edit form. */
+export function ProjectInfoFields({ id, c, options, info, withLead }: { id: string; c: { baseCurrency: string; rates?: Record<string, string> }; options: OptionLists; info?: ProjectInfoRow; withLead?: boolean }) {
+  return (
+    <>
+      <TypeOrPick id={`${id}-client`} name="clientName" label="Client name" options={options.client_name} defaultValue={info?.clientName} hint="Pick one you used before, or type a new one." />
+      <Field label="Client website" htmlFor={`${id}-site`} hint="For example https://example.com">
+        <Input id={`${id}-site`} name="websiteUrl" inputMode="url" maxLength={300} defaultValue={info?.websiteUrl ?? ""} />
+      </Field>
+      <MoneyFields
+        p={`${id}-price`}
+        base={c.baseCurrency}
+        rates={c.rates}
+        names={{ amount: "price", currency: "priceCurrency", rate: "priceFxRate" }}
+        labels={{ amount: "Project price", currency: "Price currency" }}
+        required={false}
+        defaults={{ amount: info?.price, currency: info?.priceCurrency, rate: info?.priceFxRate }}
+      />
+      <Field label="Status" htmlFor={`${id}-status`}>
+        <Select id={`${id}-status`} name="status" defaultValue={info?.status ?? "ongoing"}>
+          {PROJECT_STATUSES.map((k) => (
+            <option key={k} value={k}>{PROJECT_STATUS_LABEL[k]}</option>
+          ))}
+        </Select>
+      </Field>
+      <TypeOrPick id={`${id}-stream-label`} name="streamLabel" label="Custom stream name" options={options.stream_label} defaultValue={info?.streamLabel} hint="Optional. Use it when the work came from somewhere that is not in your stream list." />
+      <TypeOrPick id={`${id}-kind-label`} name="kindLabel" label="Kind of work" options={options.kind_label} defaultValue={info?.kindLabel} hint="Type any kind of work. It is saved for next time." />
+      {withLead && <TypeOrPick id={`${id}-lead-name`} name="leadName" label="Led by" options={options.lead_name} defaultValue={info?.leadName} hint="Type any name, or pick one you used before." />}
+      <Field label="What we did for this client" htmlFor={`${id}-notes`} hint="Write what you built and how, so you can find it again when they come back." className="basis-full">
+        <Textarea id={`${id}-notes`} name="workNotes" rows={4} maxLength={10000} defaultValue={info?.workNotes ?? ""} />
+      </Field>
+    </>
+  );
+}
+
+export type ProjectInfoRow = { leadName?: string | null; clientName: string | null; websiteUrl: string | null; workNotes: string | null; status: string; price: string; priceCurrency: string | null; priceFxRate: string | null; streamLabel: string | null; kindLabel: string | null };
+
+/** Add a project with all its details, or rename one. */
+export function ProjectForm({ c, row, action, idPrefix, niches, leads, options }: { c: Choices; row?: { id: string; name: string }; action: PartnerAction; idPrefix: string; niches?: NicheChoice[]; leads?: LeadChoice[]; options?: OptionLists }) {
   const [state, formAction, pending] = useActionState(action, {});
   return (
     <form action={formAction} className="flex flex-wrap items-end gap-3" noValidate>
@@ -303,15 +370,11 @@ export function ProjectForm({ c, row, action, idPrefix, niches, leads }: { c: Ch
         <Input id={`${idPrefix}-name`} name="name" required maxLength={120} defaultValue={row?.name} />
       </Field>
       {!row && niches && <NichePicker niches={niches} idPrefix={idPrefix} />}
-      {!row && leads && (
-        <Field label="Led by" htmlFor={`${idPrefix}-lead`} hint="You, unless you pick someone else.">
-          <Select id={`${idPrefix}-lead`} name="leadUserId" defaultValue="">
-            <option value="">Me</option>
-            {leads.map((l) => (
-              <option key={l.id} value={l.id}>{l.name}</option>
-            ))}
-          </Select>
-        </Field>
+      {!row && leads && options && <LeadPicker id={idPrefix} leads={leads} saved={options.lead_name} />}
+      {!row && options && (
+        <div className="grid basis-full gap-4 sm:grid-cols-2">
+          <ProjectInfoFields id={idPrefix} c={c} options={options} />
+        </div>
       )}
       <Button type="submit" disabled={pending}>{pending ? "Saving…" : row ? "Rename" : "Add project"}</Button>
       <div className="basis-full"><Msg state={state} /></div>
@@ -319,21 +382,55 @@ export function ProjectForm({ c, row, action, idPrefix, niches, leads }: { c: Ch
   );
 }
 
+/** Change an existing project's client, website, status, price and notes. */
+export function ProjectInfoForm({ project, c, options, action }: { project: { id: string } & ProjectInfoRow; c: Choices; options: OptionLists; action: PartnerAction }) {
+  const [state, formAction, pending] = useActionState(action, {});
+  return (
+    <form action={formAction} className="grid gap-4 sm:grid-cols-2" noValidate>
+      <input type="hidden" name="id" value={project.id} />
+      <ProjectInfoFields id={`info-${project.id}`} c={c} options={options} info={project} />
+      <div className="flex flex-col gap-3 sm:col-span-2">
+        <Msg state={state} />
+        <Button type="submit" variant="secondary" disabled={pending} className="self-start">{pending ? "Saving…" : "Save project details"}</Button>
+      </div>
+    </form>
+  );
+}
+
+/** Your saved "add your own" entries, with a button to remove each one from your lists (projects that used it keep it). */
+export function SavedOptionsManager({ options, action }: { options: OptionLists; action: PartnerAction }) {
+  const [state, formAction, pending] = useActionState(action, {});
+  const labels: Record<OptionKind, string> = { client_name: "Clients", stream_label: "Custom streams", kind_label: "Custom kinds of work", lead_name: "People who lead" };
+  const kinds = (Object.keys(labels) as OptionKind[]).filter((k) => options[k].length > 0);
+  if (kinds.length === 0) return <p className="text-sm text-muted">Nothing saved yet. Anything new you type when adding a project is saved here for next time.</p>;
+  return (
+    <form action={formAction} className="flex flex-col gap-4">
+      {kinds.map((k) => (
+        <div key={k}>
+          <div className="mb-2 text-sm font-semibold text-ink">{labels[k]}</div>
+          <ul className="flex flex-wrap gap-2">
+            {options[k].map((o) => (
+              <li key={o.id} className="flex items-center gap-2 rounded-full border border-line px-3 py-1 text-sm text-ink">
+                {o.value}
+                <button type="submit" name="optionId" value={o.id} disabled={pending} aria-label={`Remove ${o.value}`} className="text-muted hover:text-ink">×</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      <Msg state={state} />
+    </form>
+  );
+}
+
 /** Change an existing project's kind of work and lead. */
-export function ProjectKindForm({ project, niches, leads, action }: { project: { id: string; nicheId: number | null; subNicheId: number | null; leadId: string | null }; niches: NicheChoice[]; leads: LeadChoice[]; action: PartnerAction }) {
+export function ProjectKindForm({ project, niches, leads, action, saved }: { project: { id: string; nicheId: number | null; subNicheId: number | null; leadId: string | null; leadName?: string | null }; niches: NicheChoice[]; leads: LeadChoice[]; action: PartnerAction; saved?: SavedOption[] }) {
   const [state, formAction, pending] = useActionState(action, {});
   return (
     <form action={formAction} className="flex flex-wrap items-end gap-3" noValidate>
       <input type="hidden" name="id" value={project.id} />
       <NichePicker niches={niches} nicheId={project.nicheId} subNicheId={project.subNicheId} idPrefix={`kind-${project.id}`} />
-      <Field label="Led by" htmlFor={`lead-${project.id}`}>
-        <Select id={`lead-${project.id}`} name="leadUserId" defaultValue={project.leadId && leads.some((l) => l.id === project.leadId) ? project.leadId : ""}>
-          <option value="">Me</option>
-          {leads.map((l) => (
-            <option key={l.id} value={l.id}>{l.name}</option>
-          ))}
-        </Select>
-      </Field>
+      <LeadPicker id={`lead-${project.id}`} leads={leads} saved={saved ?? []} leadId={project.leadId} leadName={project.leadName} />
       <Button type="submit" variant="secondary" disabled={pending}>{pending ? "Saving…" : "Save kind of work and lead"}</Button>
       <div className="basis-full"><Msg state={state} /></div>
     </form>
@@ -443,15 +540,7 @@ export function IncomeForm({ c, row, action, idPrefix }: { c: Choices; row?: Inc
       <Field label="Invoice number" htmlFor={`${p}-ref`}>
         <Input id={`${p}-ref`} name="invoiceRef" maxLength={80} defaultValue={row?.invoiceRef} />
       </Field>
-      <Field label="Amount" htmlFor={`${p}-amount`}>
-        <Input id={`${p}-amount`} name="amount" inputMode="decimal" required defaultValue={row?.amount} />
-      </Field>
-      <Field label="Currency" htmlFor={`${p}-cur`}>
-        <Input id={`${p}-cur`} name="currency" maxLength={3} required defaultValue={row?.currency ?? c.baseCurrency} />
-      </Field>
-      <Field label={`Rate to ${c.baseCurrency}`} htmlFor={`${p}-fx`} hint="1 when the currency is the same">
-        <Input id={`${p}-fx`} name="fxRate" inputMode="decimal" defaultValue={row?.fxRateToBase ?? "1"} />
-      </Field>
+      <MoneyFields p={p} base={c.baseCurrency} rates={c.rates} defaults={{ amount: row?.amount, currency: row?.currency, rate: row?.fxRateToBase }} />
       <Field label="Status" htmlFor={`${p}-status`}>
         <Select id={`${p}-status`} name="status" defaultValue={row?.status ?? "paid"}>
           <option value="paid">Paid</option>

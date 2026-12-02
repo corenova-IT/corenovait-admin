@@ -28,6 +28,22 @@ async function ownerOnly() {
   return g;
 }
 
+/** The shared project details exactly as typed. The server checks and cleans them. */
+function infoFrom(fd: FormData) {
+  return {
+    clientName: str(fd, "clientName"),
+    websiteUrl: str(fd, "websiteUrl"),
+    workNotes: str(fd, "workNotes"),
+    status: str(fd, "status"),
+    price: str(fd, "price"),
+    priceCurrency: str(fd, "priceCurrency"),
+    priceFxRate: str(fd, "priceFxRate"),
+    streamLabel: str(fd, "streamLabel"),
+    kindLabel: str(fd, "kindLabel"),
+    leadName: str(fd, "leadName"),
+  };
+}
+
 export async function saveProject(_prev: ProjectState, fd: FormData): Promise<ProjectState> {
   const g = await ownerOnly();
   if (!g.actor) return { error: g.error };
@@ -36,9 +52,10 @@ export async function saveProject(_prev: ProjectState, fd: FormData): Promise<Pr
     if (id) {
       if (!uuid.safeParse(id).success) return bad("That project");
       await projects.renameProject(g.actor, id, str(fd, "name"));
-      return done("Project renamed.");
+      await projects.setProjectInfo(g.actor, id, infoFrom(fd));
+      return done("Project saved.");
     }
-    await projects.createProject(g.actor, { streamId: Number(str(fd, "streamId")), name: str(fd, "name") });
+    await projects.createProject(g.actor, { streamId: Number(str(fd, "streamId")), name: str(fd, "name"), ...infoFrom(fd) });
     return done("Project added.");
   } catch (e) {
     return { error: errorMessage(e) };

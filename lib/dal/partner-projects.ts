@@ -5,8 +5,10 @@ import { actorRef, writeAudit } from "./audit";
 import { mysqlCode } from "./assignments";
 import { RuleError, requireAdmin, requirePerm, type Actor } from "./guard";
 import { checkNichePair, findOrAddSubNiche, nicheNames } from "./niches";
+import { infoValues, rememberOptions, toRemember } from "./project-info";
+import type { ProjectInfoInput, ProjectStatus } from "@/lib/project-info";
 import { ownEmployee } from "./partner-employees";
-import { NotFound, assertStreamAllowed, notHiddenFrom, partnerScope, streamRowsWhere } from "./scope";
+import { NotFound, assertStreamAllowed, moneyRowsWhere, notHiddenFrom, partnerScope, streamRowsWhere } from "./scope";
 
 /**
  * Projects for a Partner, inside their own streams only.
@@ -19,7 +21,7 @@ import { NotFound, assertStreamAllowed, notHiddenFrom, partnerScope, streamRowsW
  * Every change is logged under the entity name "partner_projects" (not "projects", which the audit log
  * hides from admins who aren't the Owner), so admins see a partner's project changes on their page.
  */
-const { projects, projectMembers, users, streams, employeeAssignments, streamPartnerStreams } = schema;
+const { projects, projectMembers, users, streams, employeeAssignments, streamPartnerStreams, incomeEntries } = schema;
 
 const TAKEN = "That name can't be used in this stream. Try another.";
 
@@ -38,6 +40,19 @@ export type MyProject = {
   leadId: string | null;
   leadName: string | null;
   members: Array<{ id: string; name: string }>;
+  clientName: string | null;
+  websiteUrl: string | null;
+  workNotes: string | null;
+  status: ProjectStatus;
+  priceMinor: number | null;
+  priceCurrency: string | null;
+  priceFx: string | null;
+  streamLabel: string | null;
+  kindLabel: string | null;
+  /** the price in the base currency (rate typed when it was priced), whole cents */
+  priceBaseMinor: number | null;
+  /** paid income on this project, in the base currency, whole cents */
+  receivedBaseMinor: number;
 };
 
 function ensure(actor: Actor, action: "view" | "create" | "edit") {
@@ -51,7 +66,7 @@ export async function myProjects(actor: Actor): Promise<MyProject[]> {
   ensure(actor, "view");
   const db = getDb();
   const rows = await db
-    .select({ id: projects.id, name: projects.name, streamId: projects.streamId, stream: streams.name, active: projects.active, teamVisible: projects.teamVisible, nicheId: projects.nicheId, subNicheId: projects.subNicheId, leadId: projects.leadUserId })
+    .select({ id: projects.id, name: projects.name, streamId: projects.streamId, stream: streams.name, active: projects.active, teamVisible: projects.teamVisible, nicheId: projects.nicheId, subNicheId: projects.subNicheId, leadId: projects.leadUserId, typedLead: projects.leadName, clientName: projects.clientName, websiteUrl: projects.websiteUrl, workNotes: projects.workNotes, status: projects.status, priceMinor: projects.priceMinor, priceCurrency: projects.priceCurrency, priceFx: projects.priceFxRateToBase, streamLabel: projects.streamLabel, kindLabel: projects.kindLabel })
     .from(projects)
     .innerJoin(streams, eq(streams.id, projects.streamId))
     .where(own(db, actor))
@@ -66,12 +81,20 @@ export async function myProjects(actor: Actor): Promise<MyProject[]> {
   const names = await nicheNames(db, [...new Set(rows.map((r) => r.nicheId).filter((x): x is number => x !== null))], [...new Set(rows.map((r) => r.subNicheId).filter((x): x is number => x !== null))]);
   const leadIds = [...new Set(rows.map((r) => r.leadId).filter((x): x is string => !!x))];
   const leads = leadIds.length ? await db.select({ id: users.id, name: users.fullName, email: users.email }).from(users).where(inArray(users.id, leadIds)) : [];
-  return rows.map((r) => ({
+  const received = await db
+    .select({ projectId: incomeEntries.projectId, paid: sql<string>`coalesce(sum(case when ${incomeEntries.status} = 'paid' then ${incomeEntries.amountBaseMinor} else 0 end), 0)` })
+    .from(incomeEntries)
+    .where(and(inArray(incomeEntries.projectId, rows.map((r) => r.id)), moneyRowsWhere(actor, { streamId: incomeEntries.streamId, countryCode: incomeEntries.countryCode })))
+    .groupBy(incomeEntries.projectId);
+  return rows.map(({ typedLead, ...r }) => ({
     ...r,
+    status: (r.status as ProjectStatus) || "ongoing",
     niche: r.nicheId ? names.niche.get(r.nicheId) ?? null : null,
     subNiche: r.subNicheId ? names.sub.get(r.subNicheId) ?? null : null,
-    leadName: r.leadId ? (leads.find((l) => l.id === r.leadId)?.name || leads.find((l) => l.id === r.leadId)?.email) ?? null : null,
+    leadName: typedLead || (r.leadId ? (leads.find((l) => l.id === r.leadId)?.name || leads.find((l) => l.id === r.leadId)?.email) ?? null : null),
     members: members.filter((m) => m.projectId === r.id).map((m) => ({ id: m.id, name: m.name || m.email })),
+    priceBaseMinor: r.priceMinor !== null && r.priceFx ? Math.round(r.priceMinor * Number(r.priceFx)) : null,
+    receivedBaseMinor: Number(received.find((x) => x.projectId === r.id)?.paid ?? 0),
   }));
 }
 
@@ -104,6 +127,8 @@ export type ProjectDetailsInput = {
   newSubNiche?: string | null;
   /** the lead: the partner themselves (default) or one of their employees */
   leadUserId?: string | null;
+  /** or a name typed in for someone who is not a user (used instead of leadUserId when given) */
+  leadName?: string | null;
 };
 
 const asId = (v: number | string | null | undefined) => (v === null || v === undefined || v === "" ? null : Number(v) || null);
@@ -118,18 +143,19 @@ async function resolveDetails(tx: Tx, actor: Actor, input: ProjectDetailsInput) 
     subNicheId = await findOrAddSubNiche(tx, actor, nicheId, typed);
   }
   await checkNichePair(tx, nicheId, subNicheId);
+  const typedLead = (input.leadName ?? "").trim();
   const lead = input.leadUserId || actor.userId;
-  if (lead !== actor.userId) await ownEmployee(tx, actor, lead); // someone else's employee = not found
-  return { nicheId, subNicheId: nicheId ? subNicheId : null, leadUserId: lead };
+  if (!typedLead && lead !== actor.userId) await ownEmployee(tx, actor, lead); // someone else's employee = not found
+  return { nicheId, subNicheId: nicheId ? subNicheId : null, leadUserId: typedLead ? null : lead };
 }
 
 /** An employee who leads a project is also on it (so they can see it). The partner as lead needs no membership. */
-async function leadIsMember(tx: Tx, actor: Actor, projectId: string, leadUserId: string) {
-  if (leadUserId === actor.userId) return;
+async function leadIsMember(tx: Tx, actor: Actor, projectId: string, leadUserId: string | null) {
+  if (!leadUserId || leadUserId === actor.userId) return;
   await tx.insert(projectMembers).values({ projectId, userId: leadUserId, addedBy: actor.userId }).onDuplicateKeyUpdate({ set: { projectId: sql`${projectMembers.projectId}` } });
 }
 
-export async function createMyProject(actor: Actor, input: { streamId: number; name: string } & ProjectDetailsInput): Promise<string> {
+export async function createMyProject(actor: Actor, input: { streamId: number; name: string } & ProjectDetailsInput & ProjectInfoInput): Promise<string> {
   ensure(actor, "create");
   const name = cleanName(input.name);
   const streamId = Number(input.streamId);
@@ -138,9 +164,11 @@ export async function createMyProject(actor: Actor, input: { streamId: number; n
   await guardedName(() =>
     getDb().transaction(async (tx) => {
       const d = await resolveDetails(tx, actor, input);
-      await tx.insert(projects).values({ id, streamId, name, createdBy: actor.userId, ...d });
+      const info = await infoValues(tx, input);
+      await tx.insert(projects).values({ id, streamId, name, createdBy: actor.userId, ...d, ...info });
       await leadIsMember(tx, actor, id, d.leadUserId);
-      await writeAudit(tx, actorRef(actor), { action: "create", entity: "partner_projects", entityId: id, summary: `Added project: ${name}`, after: { name, streamId, active: true, teamVisible: false, ...d } });
+      await rememberOptions(tx, actor, toRemember(info));
+      await writeAudit(tx, actorRef(actor), { action: "create", entity: "partner_projects", entityId: id, summary: `Added project: ${name}`, after: { name, streamId, active: true, teamVisible: false, ...d, ...info } });
     })
   );
   return id;
@@ -153,8 +181,10 @@ export async function setMyProjectDetails(actor: Actor, id: string, input: Proje
     const p = await loadMine(tx, actor, id);
     const d = await resolveDetails(tx, actor, input);
     await leadIsMember(tx, actor, id, d.leadUserId);
-    if (p.nicheId === d.nicheId && p.subNicheId === d.subNicheId && p.leadUserId === d.leadUserId) return;
-    await tx.update(projects).set(d).where(eq(projects.id, id));
+    const typedLead = (input.leadName ?? "").trim().replace(/\s+/g, " ").slice(0, 120) || null;
+    if (p.nicheId === d.nicheId && p.subNicheId === d.subNicheId && p.leadUserId === d.leadUserId && (p.leadName ?? null) === typedLead) return;
+    await tx.update(projects).set({ ...d, leadName: typedLead }).where(eq(projects.id, id));
+    if (typedLead) await rememberOptions(tx, actor, [{ kind: "lead_name", value: typedLead }]);
     await writeAudit(tx, actorRef(actor), {
       action: "update",
       entity: "partner_projects",
@@ -248,5 +278,18 @@ export async function setProjectMembersAsAdmin(actor: Actor, projectId: string, 
     const [holder] = await tx.select({ userId: streamPartnerStreams.userId }).from(streamPartnerStreams).where(eq(streamPartnerStreams.streamId, p.streamId));
     if (!holder) throw new RuleError("That project's stream has no partner, so it has no employees to add.");
     await applyMembers(tx, actor, p, holder.userId, employeeIds);
+  });
+}
+
+/** Changes a project's client, website, description, status, price and typed-in names. Logged with before and after. */
+export async function setMyProjectInfo(actor: Actor, id: string, input: ProjectInfoInput) {
+  ensure(actor, "edit");
+  await getDb().transaction(async (tx) => {
+    const p = await loadMine(tx, actor, id);
+    const info = await infoValues(tx, input);
+    const before = { clientName: p.clientName, websiteUrl: p.websiteUrl, workNotes: p.workNotes, status: p.status, priceMinor: p.priceMinor, priceCurrency: p.priceCurrency, streamLabel: p.streamLabel, kindLabel: p.kindLabel };
+    await tx.update(projects).set({ clientName: info.clientName, websiteUrl: info.websiteUrl, workNotes: info.workNotes, status: info.status, priceMinor: info.priceMinor, priceCurrency: info.priceCurrency, priceFxRateToBase: info.priceFxRateToBase, streamLabel: info.streamLabel, kindLabel: info.kindLabel }).where(eq(projects.id, id));
+    await rememberOptions(tx, actor, toRemember({ ...info, leadName: null }));
+    await writeAudit(tx, actorRef(actor), { action: "update", entity: "partner_projects", entityId: id, summary: `Edited project details: ${p.name}`, before, after: { clientName: info.clientName, websiteUrl: info.websiteUrl, workNotes: info.workNotes, status: info.status, priceMinor: info.priceMinor, priceCurrency: info.priceCurrency, streamLabel: info.streamLabel, kindLabel: info.kindLabel } });
   });
 }

@@ -348,13 +348,46 @@ export const projects = mysqlTable(
     leadUserId: userRef("lead_user_id").references(() => users.id, { onDelete: "set null" }),
     /** when on, employees on this project see each other's name and online status (nothing else) */
     teamVisible: boolean("team_visible").notNull().default(false),
+    /** the client the work was for, the client's website, and what was done for them (so it can be found again later) */
+    clientName: varchar("client_name", { length: 200 }),
+    websiteUrl: varchar("website_url", { length: 300 }),
+    workNotes: text("work_notes"),
+    /** ongoing, completed or handed over (separate from "active", which is archive) */
+    status: varchar("status", { length: 20 }).notNull().default("ongoing"),
+    /** what the project was priced at, in the currency it was agreed in */
+    priceMinor: bigint("price_minor", { mode: "number" }),
+    priceCurrency: char("price_currency", { length: 3 }),
+    priceFxRateToBase: decimal("price_fx_rate_to_base", { precision: 18, scale: 8 }),
+    /** typed-in names: a custom stream label, a custom kind of work, and a lead who is not a user */
+    streamLabel: varchar("stream_label", { length: 120 }),
+    kindLabel: varchar("kind_label", { length: 120 }),
+    leadName: varchar("lead_name", { length: 120 }),
     createdBy: userRef("created_by")
       .notNull()
       .references(() => users.id),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("projects_stream_name_uq").on(t.streamId, t.name)]
+  (t) => [uniqueIndex("projects_stream_name_uq").on(t.streamId, t.name), index("projects_status_idx").on(t.status)]
+);
+
+/**
+ * Options a person typed in for themselves ("add your own") and saved for next time. Private to that person:
+ * nobody else sees them. Removing one only hides it (archived_at); projects that used it keep their value.
+ */
+export const savedOptions = mysqlTable(
+  "saved_options",
+  {
+    id: id(),
+    userId: userRef("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: varchar("kind", { length: 30 }).notNull(),
+    value: varchar("value", { length: 200 }).notNull(),
+    archivedAt: datetime("archived_at", { mode: "date", fsp: 3 }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("saved_options_uq").on(t.userId, t.kind, t.value), index("saved_options_user_idx").on(t.userId, t.kind)]
 );
 
 /** One row per (project, person): that person never sees that project's money. */

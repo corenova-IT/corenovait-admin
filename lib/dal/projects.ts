@@ -4,6 +4,8 @@ import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { actorRef, writeAudit } from "./audit";
 import { RuleError, requireOwner, type Actor } from "./guard";
+import { infoValues, rememberOptions, toRemember } from "./project-info";
+import type { ProjectInfoInput, ProjectStatus } from "@/lib/project-info";
 import { percentToRate } from "./revenue";
 import { resnapshotProject } from "./shares";
 
@@ -29,6 +31,16 @@ export type OwnerProject = {
   hiddenFrom: string[];
   /** the partners on it and each one's share, as a percentage string ("30", "12.5") */
   partners: Array<{ representativeId: string; percent: string }>;
+  clientName: string | null;
+  websiteUrl: string | null;
+  workNotes: string | null;
+  status: ProjectStatus;
+  priceMinor: number | null;
+  priceCurrency: string | null;
+  priceFxRateToBase: string | null;
+  streamLabel: string | null;
+  kindLabel: string | null;
+  leadName: string | null;
 };
 export type HideCandidate = { id: string; name: string; email: string; status: "invited" | "active" | "deactivated" };
 export type PartnerChoice = { id: string; name: string; active: boolean };
@@ -44,7 +56,7 @@ export async function ownerProjects(
   const db = getDb();
   const [list, totals, hidden, people, streamRows, partnerRows, reps] = await Promise.all([
     db
-      .select({ id: projects.id, name: projects.name, streamId: projects.streamId, streamName: streams.name, active: projects.active })
+      .select({ id: projects.id, name: projects.name, streamId: projects.streamId, streamName: streams.name, active: projects.active, clientName: projects.clientName, websiteUrl: projects.websiteUrl, workNotes: projects.workNotes, status: projects.status, priceMinor: projects.priceMinor, priceCurrency: projects.priceCurrency, priceFxRateToBase: projects.priceFxRateToBase, streamLabel: projects.streamLabel, kindLabel: projects.kindLabel, leadName: projects.leadName })
       .from(projects)
       .innerJoin(streams, eq(streams.id, projects.streamId))
       .orderBy(asc(streams.sort), asc(streams.name), asc(projects.name)),
@@ -72,6 +84,7 @@ export async function ownerProjects(
       const t = totals.find((x) => x.projectId === p.id);
       return {
         ...p,
+        status: (p.status as ProjectStatus) || "ongoing",
         entries: Number(t?.n ?? 0),
         paidBaseMinor: Number(t?.paid ?? 0),
         hiddenFrom: hidden.filter((h) => h.projectId === p.id).map((h) => h.userId),
@@ -94,7 +107,7 @@ function duplicate(e: unknown): boolean {
   return code === "ER_DUP_ENTRY";
 }
 
-export async function createProject(actor: Actor, input: { streamId: number; name: string }): Promise<string> {
+export async function createProject(actor: Actor, input: { streamId: number; name: string } & ProjectInfoInput): Promise<string> {
   requireOwner(actor);
   const name = nameSchema.safeParse(input.name);
   if (!name.success) throw new RuleError(name.error.issues[0].message);
@@ -104,8 +117,10 @@ export async function createProject(actor: Actor, input: { streamId: number; nam
   const id = crypto.randomUUID();
   try {
     await db.transaction(async (tx) => {
-      await tx.insert(projects).values({ id, streamId: stream.id, name: name.data, createdBy: actor.userId });
-      await writeAudit(tx, actorRef(actor), { action: "create", entity: "projects", entityId: id, summary: `Project "${name.data}" created`, after: { streamId: stream.id, name: name.data } });
+      const info = await infoValues(tx, input);
+      await tx.insert(projects).values({ id, streamId: stream.id, name: name.data, createdBy: actor.userId, ...info });
+      await rememberOptions(tx, actor, toRemember(info));
+      await writeAudit(tx, actorRef(actor), { action: "create", entity: "projects", entityId: id, summary: `Project "${name.data}" created`, after: { streamId: stream.id, name: name.data, ...info } });
     });
   } catch (e) {
     if (duplicate(e)) throw new RuleError("That stream already has a project with that name.");
@@ -268,5 +283,20 @@ export async function setProjectPartners(
       after: parsed.map((s) => ({ representativeId: s.representativeId, shareRate: s.rate })),
     });
     return { entriesUpdated };
+  });
+}
+
+/** The Owner changes a project's client, website, description, status, price and typed-in names. Logged with before and after. */
+export async function setProjectInfo(actor: Actor, id: string, input: ProjectInfoInput) {
+  requireOwner(actor);
+  const db = getDb();
+  await db.transaction(async (tx) => {
+    const [p] = await tx.select().from(projects).where(eq(projects.id, id)).for("update");
+    if (!p) throw new RuleError("That project no longer exists.");
+    const info = await infoValues(tx, input);
+    const pick = (r: { clientName: string | null; websiteUrl: string | null; workNotes: string | null; status: string; priceMinor: number | null; priceCurrency: string | null; streamLabel: string | null; kindLabel: string | null; leadName: string | null }) => ({ clientName: r.clientName, websiteUrl: r.websiteUrl, workNotes: r.workNotes, status: r.status, priceMinor: r.priceMinor, priceCurrency: r.priceCurrency, streamLabel: r.streamLabel, kindLabel: r.kindLabel, leadName: r.leadName });
+    await tx.update(projects).set(info).where(eq(projects.id, id));
+    await rememberOptions(tx, actor, toRemember(info));
+    await writeAudit(tx, actorRef(actor), { action: "update", entity: "projects", entityId: id, summary: `Project "${p.name}" details changed`, before: pick(p), after: pick(info) });
   });
 }

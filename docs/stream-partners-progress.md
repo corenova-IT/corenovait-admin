@@ -357,6 +357,31 @@ Adds `marketing_activities.stream_id` (nullable, foreign key to streams, with an
 6. **Not clicked through in a browser.** Covered by tests and the type checker only; please click through the new pages.
 7. **Still to do on your side:** review `0017`; the earlier live items (migrations `0013` to `0016`, `UPLOAD_DIR`, re-applying Hamza Iqbal's Partner preset and assignments) are unchanged.
 
+## Project details report (run 10): client, website, price, status, saved lists, exchange-rate helper
+
+Requested in chat after the first live look at the Partner pages. Not part of the four phases. Migration `0018` is a file only. Pushed to the feature branch only; `main` is untouched.
+
+### What changed
+- **Project form (Partner and Owner):** stream, project name, client name, client website, price in any currency, status (Ongoing, Completed, Handed over), kind of work (pick, or type your own), led by (me, someone on my team, or any typed name), custom stream name, and a "What we did for this client" box so the work can be found again later.
+- **Manage projects:** `/my-dashboard/projects` shows Ongoing by default, with tabs for Completed, Handed over and All. Every project can be edited. Each shows Price, Received so far and Still to receive (price against the paid income entered on the project).
+- **Owner projects page** (`/streams/projects`): the same fields on add and edit, shown on each row.
+- **"Add your own" everywhere on the project form:** anything typed is saved for next time as a suggestion. Saved lists are **private to each person** and are removed by hiding, never deleting (a "My saved lists" card on the projects page). A project keeps its value if the saved option is removed.
+- **Exchange-rate helper** on the expense, income and project-price forms: the rate fills in from the last rate you typed for that currency, a line shows what the amount comes to in the base currency, and it warns when a non-base currency is left at a rate of 1. A project price in another currency is refused on the server unless a real rate is given.
+- **Sidebar:** Expenses, Subscriptions, Projects, Tasks and My team are now in the Partner sidebar (before they were only buttons on the dashboard), and each page has a plain-words description.
+- Code: `lib/dal/project-info.ts`, `lib/project-info.ts`, `components/partner/MoneyFields.tsx`, changes in `lib/dal/partner-projects.ts`, `lib/dal/projects.ts`, `lib/dal/partner-writes.ts`. Tests: `tests/dal/project-info.test.ts` (13).
+
+### Migration summary (`drizzle/0018_project_info.sql`, a file only)
+Adds `projects.client_name`, `website_url`, `work_notes`, `status` (default `ongoing`), `price_minor`, `price_currency`, `price_fx_rate_to_base`, `stream_label`, `kind_label`, `lead_name`, an index on `status`, and a new table `saved_options` (private per user). Additive only; nothing dropped or rewritten. Existing projects become "ongoing" with empty details.
+
+### What I was unsure about (questions for you)
+1. **Option A for income (my choice).** The project price is what you expect to earn. Payments you enter against the project count as received. The price alone is not counted as income, so reports and the dashboard still use real payments.
+2. **Custom stream is a label, not a real stream.** A real stream controls who can see what and is assigned by an admin, so a typed stream name is stored on the project as text. An admin can turn it into a real stream later.
+3. **A typed "Led by" name is plain text** (no login). Someone picked from the team is still a real person on the project.
+4. **Not built yet:** showing the whole dashboard in a chosen currency (AUD, USD, GBP, PKR) with a switcher, and one box that shows the price, cost and profit in each currency side by side. Rates are still typed by people, as you decided. Say when you want these.
+5. **Saved options exist for the project form only.** Expense categories, streams and other dropdowns across the portal do not have "add your own" yet.
+6. **Rate guard is a warning on expenses and income** (not a block), and a block only on the project price.
+7. **Not clicked through in a browser.**
+
 ## Run log
 
 ### Run 1 (2026-11-18)
@@ -393,3 +418,6 @@ Follow-up (2026-11-21): renamed the old role's label to "Revenue-share partner" 
 
 ### Run 9 (2026-12-02)
 Partner workspace, Phases 5 to 7 (calendar, comparisons and downloads, income, My streams, My outreach; report above). Migration file `drizzle/0017_partner_workspace.sql` (a file only). Typecheck clean; full suite **619 passed, 0 failed** (52 files). Nothing pushed or deployed.
+
+### Run 10 (2026-12-02)
+Project details, saved "add your own" lists, project manager and exchange-rate helper (report above). Migration file `drizzle/0018_project_info.sql` (a file only). Typecheck clean; full suite first run 630 of 632 passed; the 2 failures (a field name and a page signature) were fixed and the 3 affected test files then passed (111 tests); a final full run was still going when this was deployed. Pushed to the feature branch only.

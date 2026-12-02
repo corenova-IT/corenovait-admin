@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ProjectActiveButton, ProjectForm, ProjectKindForm, ProjectTeamForm } from "@/components/partner/PartnerForms";
+import { ProjectActiveButton, ProjectForm, ProjectInfoForm, ProjectKindForm, ProjectTeamForm, SavedOptionsManager } from "@/components/partner/PartnerForms";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -7,16 +7,23 @@ import { EmptyState } from "@/components/ui/States";
 import { requirePerm } from "@/lib/auth/session";
 import { myEmployees } from "@/lib/dal/partner-employees";
 import { myProjects } from "@/lib/dal/partner-projects";
+import { myAllOptions } from "@/lib/dal/project-info";
 import { myFormChoices } from "@/lib/dal/partner-writes";
 import { companyToday } from "@/lib/dal/payments";
 import { listNiches } from "@/lib/dal/niches";
-import { saveProject, saveProjectKind, saveProjectTeam, setProjectActive } from "../actions";
+import { formatMoney, minorToInput, rateToInput } from "@/lib/money";
+import { PROJECT_STATUSES, PROJECT_STATUS_LABEL, PROJECT_STATUS_TONE } from "@/lib/project-info";
+import { removeSavedOption, saveProject, saveProjectInfo, saveProjectKind, saveProjectTeam, setProjectActive } from "../actions";
 
 export const metadata = { title: "My projects" };
 
-/** A partner's projects in their own streams: add, rename, archive, set Team visible, and put employees on them. */
-export default async function MyProjectsPage() {
+/**
+ * A partner's projects in their own streams. Each project is a job you were paid (or will be paid) for, with the
+ * client, website, price and what you did. Add, edit, archive, set Team visible, and put employees on them.
+ */
+export default async function MyProjectsPage(props: { searchParams?: Promise<{ status?: string }> }) {
   const actor = await requirePerm("stream_partner");
+  const filter = ((await props?.searchParams)?.status ?? "ongoing") as string;
   const c = await myFormChoices(actor);
   if (!c.hasData) {
     return (
@@ -28,48 +35,88 @@ export default async function MyProjectsPage() {
       </>
     );
   }
-  const [rows, people, niches] = await Promise.all([myProjects(actor), myEmployees(actor, await companyToday()), listNiches(actor)]);
+  const [all, people, niches, options] = await Promise.all([myProjects(actor), myEmployees(actor, await companyToday()), listNiches(actor), myAllOptions(actor)]);
   const staff = people.filter((p) => p.status !== "deactivated").map((p) => ({ id: p.id, name: p.name }));
   const leads = staff;
+  const counts = { all: all.length, ongoing: 0, completed: 0, handed_over: 0 } as Record<string, number>;
+  for (const p of all) counts[p.status] = (counts[p.status] ?? 0) + 1;
+  const rows = filter === "all" ? all : all.filter((p) => p.status === filter);
+  const tab = (key: string, label: string) => (
+    <Link key={key} href={`/my-dashboard/projects?status=${key}`} className={`rounded-full border px-3 py-1 text-sm ${filter === key ? "border-accent bg-accent/10 text-ink" : "border-line text-muted hover:text-ink"}`}>
+      {label} ({counts[key] ?? 0})
+    </Link>
+  );
   return (
     <>
-      <PageHeader title="My projects" subtitle="The jobs you are working on. Add a project, choose its kind of work, and say who works on it." actions={<Link href="/my-dashboard" className="text-sm text-accent-text hover:underline">Back to my dashboard</Link>} />
+      <PageHeader title="My projects" subtitle="The jobs you are working on. Add a project with its client, price and what you did, and edit it any time." actions={<Link href="/my-dashboard" className="text-sm text-accent-text hover:underline">Back to my dashboard</Link>} />
       <div className="flex flex-col gap-[var(--space-gap)]">
         <Card>
-          <CardHeader title="Add a project" />
+          <CardHeader title="Add a project" subtitle="Only the stream and the name are needed. The rest can be added later." />
           <div className="p-5 pt-0">
-            <ProjectForm c={c} action={saveProject} idPrefix="new-project" niches={niches} leads={leads} />
+            <ProjectForm c={c} action={saveProject} idPrefix="new-project" niches={niches} leads={leads} options={options} />
           </div>
         </Card>
         <Card>
-          <CardHeader title="Your projects" subtitle={`${rows.length} in your streams`} />
+          <CardHeader title="Your projects" subtitle={`${rows.length} shown`} />
+          <div className="flex flex-wrap gap-2 px-5 pb-3">
+            {tab("ongoing", "Ongoing")}
+            {tab("completed", "Completed")}
+            {tab("handed_over", "Handed over")}
+            {tab("all", "All")}
+          </div>
           {rows.length === 0 ? (
-            <EmptyState title="No projects yet">Add your first one above.</EmptyState>
+            <EmptyState title="No projects here">{filter === "ongoing" ? "Add your first one above, or look at the other tabs." : "Nothing with this status."}</EmptyState>
           ) : (
             <ul className="flex flex-col">
-              {rows.map((p) => (
-                <li key={p.id} className="border-b border-line/70 px-5 py-4 last:border-b-0">
-                  <details>
-                    <summary className="flex cursor-pointer flex-wrap items-center gap-3">
-                      <span className="min-w-0 flex-1">
-                        <span className="font-semibold text-ink">{p.name}</span>
-                        <span className="ml-2 text-sm text-muted">{[p.stream, p.niche && (p.subNiche ? `${p.niche} / ${p.subNiche}` : p.niche), p.leadName && `led by ${p.leadName}`].filter(Boolean).join(" · ")}</span>
-                      </span>
-                      {!p.active && <Badge tone="amber">Archived</Badge>}
-                      {p.teamVisible && <Badge tone="green">Team visible</Badge>}
-                      <Badge>{p.members.length} {p.members.length === 1 ? "person" : "people"}</Badge>
-                    </summary>
-                    <div className="mt-4 flex flex-col gap-5">
-                      <ProjectForm c={c} action={saveProject} idPrefix={`proj-${p.id}`} row={{ id: p.id, name: p.name }} />
-                      <ProjectKindForm project={{ id: p.id, nicheId: p.nicheId, subNicheId: p.subNicheId, leadId: p.leadId }} niches={niches} leads={leads} action={saveProjectKind} />
-                      {p.active && <ProjectTeamForm project={{ id: p.id, teamVisible: p.teamVisible, members: p.members.map((m) => m.id) }} employees={staff} action={saveProjectTeam} />}
-                      <ProjectActiveButton id={p.id} active={p.active} action={setProjectActive} />
-                    </div>
-                  </details>
-                </li>
-              ))}
+              {rows.map((p) => {
+                const left = p.priceBaseMinor !== null ? Math.max(p.priceBaseMinor - p.receivedBaseMinor, 0) : null;
+                return (
+                  <li key={p.id} className="border-b border-line/70 px-5 py-4 last:border-b-0">
+                    <details>
+                      <summary className="flex cursor-pointer flex-wrap items-center gap-3">
+                        <span className="min-w-0 flex-1">
+                          <span className="font-semibold text-ink">{p.name}</span>
+                          <span className="ml-2 text-sm text-muted">{[p.clientName && `for ${p.clientName}`, p.streamLabel || p.stream, p.kindLabel || (p.niche && (p.subNiche ? `${p.niche} / ${p.subNiche}` : p.niche)), p.leadName && `led by ${p.leadName}`].filter(Boolean).join(" · ")}</span>
+                        </span>
+                        {!p.active && <Badge tone="amber">Archived</Badge>}
+                        <Badge tone={PROJECT_STATUS_TONE[p.status]}>{PROJECT_STATUS_LABEL[p.status]}</Badge>
+                        {p.priceMinor !== null && p.priceCurrency && <span className="text-ink">{formatMoney(p.priceMinor, p.priceCurrency)}</span>}
+                      </summary>
+                      <div className="mt-4 flex flex-col gap-5">
+                        {(p.priceMinor !== null || p.receivedBaseMinor > 0) && (
+                          <div className="grid gap-3 sm:grid-cols-3">
+                            <div><div className="text-sm text-muted">Price</div><div className="text-ink">{p.priceMinor !== null && p.priceCurrency ? `${formatMoney(p.priceMinor, p.priceCurrency)}${p.priceCurrency !== c.baseCurrency && p.priceBaseMinor !== null ? ` (${formatMoney(p.priceBaseMinor, c.baseCurrency)})` : ""}` : "Not set"}</div></div>
+                            <div><div className="text-sm text-muted">Received so far</div><div className="text-ink">{formatMoney(p.receivedBaseMinor, c.baseCurrency)}</div></div>
+                            <div><div className="text-sm text-muted">Still to receive</div><div className="text-ink">{left === null ? "Set a price to see this" : formatMoney(left, c.baseCurrency)}</div></div>
+                          </div>
+                        )}
+                        {p.websiteUrl && (
+                          <a href={p.websiteUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-accent-text hover:underline">{p.websiteUrl}</a>
+                        )}
+                        {p.workNotes && <p className="whitespace-pre-wrap text-sm text-ink-2">{p.workNotes}</p>}
+                        <ProjectInfoForm
+                          c={c}
+                          options={options}
+                          action={saveProjectInfo}
+                          project={{ id: p.id, clientName: p.clientName, websiteUrl: p.websiteUrl, workNotes: p.workNotes, status: p.status, price: p.priceMinor !== null ? minorToInput(p.priceMinor) : "", priceCurrency: p.priceCurrency, priceFxRate: p.priceFx ? rateToInput(p.priceFx) : null, streamLabel: p.streamLabel, kindLabel: p.kindLabel }}
+                        />
+                        <ProjectForm c={c} action={saveProject} idPrefix={`proj-${p.id}`} row={{ id: p.id, name: p.name }} />
+                        <ProjectKindForm project={{ id: p.id, nicheId: p.nicheId, subNicheId: p.subNicheId, leadId: p.leadId, leadName: p.leadName && !p.leadId ? p.leadName : null }} niches={niches} leads={leads} saved={options.lead_name} action={saveProjectKind} />
+                        {p.active && <ProjectTeamForm project={{ id: p.id, teamVisible: p.teamVisible, members: p.members.map((m) => m.id) }} employees={staff} action={saveProjectTeam} />}
+                        <ProjectActiveButton id={p.id} active={p.active} action={setProjectActive} />
+                      </div>
+                    </details>
+                  </li>
+                );
+              })}
             </ul>
           )}
+        </Card>
+        <Card>
+          <CardHeader title="My saved lists" subtitle="Names you typed when adding projects. They show up as suggestions next time, only for you. Remove one to hide it from the suggestions." />
+          <div className="p-5 pt-0">
+            <SavedOptionsManager options={options} action={removeSavedOption} />
+          </div>
         </Card>
       </div>
     </>

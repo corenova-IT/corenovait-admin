@@ -127,6 +127,13 @@
       "when": 1796203648586,
       "tag": "0017_partner_workspace",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "5",
+      "when": 1796212845792,
+      "tag": "0018_project_info",
+      "breakpoints": true
     }
   ]
 }

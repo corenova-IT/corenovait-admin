@@ -8,7 +8,9 @@ import { Button } from "@/components/ui/Button";
 import { Drawer } from "@/components/ui/Dialog";
 import { Field, Input, Select } from "@/components/ui/Field";
 import { useKeepValues } from "@/components/ui/useKeepValues";
-import { formatMoney } from "@/lib/money";
+import { ProjectInfoFields, type OptionLists, type ProjectInfoRow } from "@/components/partner/PartnerForms";
+import { formatMoney, minorToInput, rateToInput } from "@/lib/money";
+import { PROJECT_STATUS_LABEL, type ProjectStatus } from "@/lib/project-info";
 
 type State = { ok?: string; error?: string };
 type Action = (prev: State, fd: FormData) => Promise<State>;
@@ -24,7 +26,18 @@ export type ProjectItem = {
   hiddenFrom: string[];
   /** partners on the project and each one's share, as a percentage string */
   partners: Array<{ representativeId: string; percent: string }>;
+  clientName: string | null;
+  websiteUrl: string | null;
+  workNotes: string | null;
+  status: ProjectStatus;
+  priceMinor: number | null;
+  priceCurrency: string | null;
+  priceFxRateToBase: string | null;
+  streamLabel: string | null;
+  kindLabel: string | null;
+  leadName: string | null;
 };
+export type FormExtras = { options: OptionLists; rates: Record<string, string>; base: string };
 export type PartnerChoice = { id: string; name: string; active: boolean };
 export type PersonItem = { id: string; name: string; email: string; status: "invited" | "active" | "deactivated" };
 export type StreamItem = { id: number; name: string };
@@ -37,7 +50,7 @@ function useCloseOnOk(state: State, close: () => void) {
   }, [state, close]);
 }
 
-function ProjectForm({ project, streams, action, onSaved }: { project?: ProjectItem; streams: StreamItem[]; action: Action; onSaved: () => void }) {
+function ProjectForm({ project, streams, action, onSaved, extras }: { project?: ProjectItem; streams: StreamItem[]; action: Action; onSaved: () => void; extras: FormExtras }) {
   const [state, formAction, pending] = useActionState(action, {});
   const submit = useKeepValues(formAction);
   const p = useId();
@@ -60,11 +73,35 @@ function ProjectForm({ project, streams, action, onSaved }: { project?: ProjectI
       <Field label="Project name" htmlFor={`${p}-name`}>
         <Input id={`${p}-name`} name="name" required maxLength={120} defaultValue={project?.name} />
       </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <ProjectInfoFields
+          id={p}
+          c={{ baseCurrency: extras.base, rates: extras.rates }}
+          options={extras.options}
+          withLead
+          info={project ? toInfoRow(project) : undefined}
+        />
+      </div>
       <Button type="submit" disabled={pending} className="self-start">
-        {pending ? "Saving…" : project ? "Save name" : "Add project"}
+        {pending ? "Saving…" : project ? "Save project" : "Add project"}
       </Button>
     </form>
   );
+}
+
+function toInfoRow(p: ProjectItem): ProjectInfoRow {
+  return {
+    clientName: p.clientName,
+    websiteUrl: p.websiteUrl,
+    workNotes: p.workNotes,
+    status: p.status,
+    price: p.priceMinor !== null ? minorToInput(p.priceMinor) : "",
+    priceCurrency: p.priceCurrency,
+    priceFxRate: p.priceFxRateToBase ? rateToInput(p.priceFxRateToBase) : null,
+    streamLabel: p.streamLabel,
+    kindLabel: p.kindLabel,
+    leadName: p.leadName,
+  };
 }
 
 function HiddenFromForm({ project, people, action, onSaved }: { project: ProjectItem; people: PersonItem[]; action: Action; onSaved: () => void }) {
@@ -218,6 +255,7 @@ function ProjectRow({
   streams,
   base,
   actions,
+  extras,
 }: {
   project: ProjectItem;
   people: PersonItem[];
@@ -225,6 +263,7 @@ function ProjectRow({
   streams: StreamItem[];
   base: string;
   actions: Actions;
+  extras: FormExtras;
 }) {
   const [rename, setRename] = useState(false);
   const [access, setAccess] = useState(false);
@@ -243,8 +282,15 @@ function ProjectRow({
           {project.partners.length > 0 && <Badge tone="green">{project.partners.length} {project.partners.length === 1 ? "partner" : "partners"}</Badge>}
         </p>
         <p className="mt-0.5 text-sm text-muted">
+          {[project.clientName && `for ${project.clientName}`, PROJECT_STATUS_LABEL[project.status], project.priceMinor !== null && project.priceCurrency ? `price ${formatMoney(project.priceMinor, project.priceCurrency, { cents: false })}` : null, project.streamLabel, project.kindLabel, project.leadName && `led by ${project.leadName}`].filter(Boolean).join(" · ")}
+        </p>
+        <p className="mt-0.5 text-sm text-muted">
           {project.entries} {project.entries === 1 ? "entry" : "entries"} · paid {formatMoney(project.paidBaseMinor, base, { cents: false })}
         </p>
+        {project.websiteUrl && (
+          <a href={project.websiteUrl} target="_blank" rel="noopener noreferrer" className="mt-0.5 block truncate text-sm text-accent-text hover:underline">{project.websiteUrl}</a>
+        )}
+        {project.workNotes && <p className="mt-1 line-clamp-2 whitespace-pre-wrap text-sm text-ink-2">{project.workNotes}</p>}
       </div>
       <div className="flex flex-wrap items-start gap-2">
         <Button variant="secondary" size="sm" onClick={() => setPartners(true)} aria-label={`Partners and shares for ${project.name}`}>
@@ -253,8 +299,8 @@ function ProjectRow({
         <Button variant="secondary" size="sm" onClick={() => setAccess(true)} aria-label={`Choose who can't see ${project.name}`}>
           Who can&apos;t see it
         </Button>
-        <Button variant="secondary" size="sm" onClick={() => setRename(true)} aria-label={`Rename ${project.name}`}>
-          Rename
+        <Button variant="secondary" size="sm" onClick={() => setRename(true)} aria-label={`Edit ${project.name}`}>
+          Edit
         </Button>
         <QuickAction action={actions.setActive} fields={{ id: project.id, active: project.active ? "0" : "1" }} label={project.active ? "Switch off" : "Switch on"} />
         {project.entries === 0 && <QuickAction action={actions.remove} fields={{ id: project.id }} label="Delete" tone="danger" confirm={`Delete the empty project "${project.name}"?`} />}
@@ -262,8 +308,8 @@ function ProjectRow({
       <Drawer open={partners} onClose={closePartners} title={`Partners on ${project.name}`} description="Who shares in this project's income, and how much each gets.">
         {partners && <PartnersForm project={project} choices={choices} action={actions.savePartners} onSaved={closePartners} />}
       </Drawer>
-      <Drawer open={rename} onClose={closeRename} title={`Rename ${project.name}`}>
-        <ProjectForm project={project} streams={streams} action={actions.save} onSaved={closeRename} />
+      <Drawer open={rename} onClose={closeRename} title={`Edit ${project.name}`}>
+        <ProjectForm project={project} streams={streams} action={actions.save} onSaved={closeRename} extras={extras} />
       </Drawer>
       <Drawer open={access} onClose={closeAccess} title={`Who can't see ${project.name}`} description="Applies to this project's income only.">
         <HiddenFromForm project={project} people={people} action={actions.saveHidden} onSaved={closeAccess} />
@@ -272,7 +318,7 @@ function ProjectRow({
   );
 }
 
-export function AddProjectButton({ streams, action }: { streams: StreamItem[]; action: Action }) {
+export function AddProjectButton({ streams, action, extras }: { streams: StreamItem[]; action: Action; extras: FormExtras }) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   return (
@@ -281,7 +327,7 @@ export function AddProjectButton({ streams, action }: { streams: StreamItem[]; a
         <IconPlus /> Add project
       </Button>
       <Drawer open={open} onClose={close} title="Add a project">
-        <ProjectForm streams={streams} action={action} onSaved={close} />
+        <ProjectForm streams={streams} action={action} onSaved={close} extras={extras} />
       </Drawer>
     </>
   );
@@ -294,6 +340,7 @@ export function ProjectsManager({
   streams,
   base,
   actions,
+  extras,
 }: {
   projects: ProjectItem[];
   people: PersonItem[];
@@ -301,6 +348,7 @@ export function ProjectsManager({
   streams: StreamItem[];
   base: string;
   actions: Actions;
+  extras: FormExtras;
 }) {
   const byStream = streams.map((s) => ({ stream: s, items: projects.filter((p) => p.streamId === s.id) })).filter((g) => g.items.length > 0);
   if (byStream.length === 0) return null;
@@ -313,7 +361,7 @@ export function ProjectsManager({
           </h2>
           <ul className="divide-y divide-line">
             {items.map((p) => (
-              <ProjectRow key={p.id} project={p} people={people} choices={choices} streams={streams} base={base} actions={actions} />
+              <ProjectRow key={p.id} project={p} people={people} choices={choices} streams={streams} base={base} actions={actions} extras={extras} />
             ))}
           </ul>
         </section>
