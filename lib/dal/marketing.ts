@@ -387,7 +387,7 @@ export const activityInput = z.object({
 });
 export type ActivityInput = z.input<typeof activityInput>;
 
-async function activityValues(db: Db | Tx, actor: Actor, input: ActivityInput) {
+export async function activityValues(db: Db | Tx, actor: Actor, input: ActivityInput) {
   const parsed = activityInput.safeParse(input);
   if (!parsed.success) throw new RuleError(parsed.error.issues[0]?.message ?? "Check the activity and try again.");
   const v = parsed.data;

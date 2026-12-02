@@ -325,6 +325,38 @@ Adds tables `niches`, `sub_niches`, `income_deductions`; columns `projects.niche
 - The old document attachments rule ("no attachments for partners") is reversed by your request; files are only served to that partner and permitted admins.
 - Not clicked through in a browser: covered by tests and the type checker.
 
+## Partner workspace report (run 9): the Partner works like an admin inside their own world
+
+Requested in chat ("start working on it please all of it", then "continue with phase 6"). Plan: [partner-workspace-plan.md](partner-workspace-plan.md). Not part of the four phases, so no approval gate applies. **Nothing is pushed, merged or deployed.** Migration `0017` is a file only.
+
+### What changed
+- **Phase 5, calendar:** `/my-dashboard/calendar`. A Partner has their own events plus, read-only, their task deadlines, subscription due dates and employee pay dates (own streams only, never what the Owner hid). They cannot invite anyone or see the people list. Code: `lib/dal/partner-calendar.ts` (and an own-only mode in `lib/dal/calendar.ts`).
+- **Phase 5, comparisons, margin and downloads:** month, quarter and year against the one before, profit margin on the dashboard and per project, and CSV downloads of their own income, expenses and projects (`/api/my-dashboard/export`, rate limited, every download written to the audit log). Code: `lib/dal/partner-reports.ts`.
+- **Phase 6, income:** `/my-dashboard/income`. A Partner adds and edits income in their own streams and countries, with an optional invoice. Never a representative, commission or share; never on a project that has revenue shares set by an admin; editable only by them, and only while nothing depends on it (no revenue shares on it). Code: `lib/dal/partner-income.ts`.
+- **Phase 7, My streams:** `/my-dashboard/streams`. Each of their streams with its countries, this month's and all-time figures and its projects. Only joins data the dashboard and projects pages already read. Code: `lib/dal/partner-streams.ts`.
+- **Phase 7, My outreach:** `/my-dashboard/marketing`. A Partner logs calls, emails and referrals in their own streams and sees their own numbers (contacts, replies, response rate, deals won). Always logged as themselves, never in a campaign, no delete. Code: `lib/dal/partner-marketing.ts`.
+- Every new data file imports the shared scope helper, so the existing boundary test covers them. Tests: `partner-calendar` (8), `partner-reports` (9), `partner-income` (11), `partner-workspace` (11), plus new route entries.
+
+### Migration summary (`drizzle/0017_partner_workspace.sql`, a file only, never run on a real database)
+Adds `marketing_activities.stream_id` (nullable, foreign key to streams, with an index). Turns on the **download (export)** permission for the Partner preset and for existing Partners, and refreshes the preset description. Additive only. Nothing was dropped or rewritten. Old marketing rows keep an empty stream and are never visible to a Partner.
+
+### How to test it yourself, in plain words (local database)
+1. Run the migration on a copy first (never the live database). Sign in as a Partner with one stream and one country.
+2. My income: add a payment with an invoice, edit it, then try another stream or country (it should say "That no longer exists.").
+3. As an admin put revenue shares on a project, then as the Partner try to add income to it (refused, with a clear message).
+4. My outreach: log a contact, mark one as a won deal, edit it. Check the numbers at the top.
+5. My streams, My calendar and the new buttons on the dashboard: check that only their own streams, countries and projects show. Download the three CSV files from the dashboard.
+6. As a second Partner and as an admin with a hidden project, check none of the first Partner's rows show up where they should not.
+
+### What I was unsure about (questions for you)
+1. **Export permission (spec conflict).** The Stream partners spec says a Partner has no export. The CSV downloads need it, so migration 0017 gives the Partner preset and existing Partners the download permission. If you do not want downloads, remove the three `can_export` statements from `0017` and the download buttons disappear on their own.
+2. **No archive for income.** `income_entries` has no archive column, and adding one would touch about 14 files (revenue, finance, analytics, partners, project money, overview and more). So a Partner can add and edit income but cannot archive or delete it; a wrong entry is corrected by editing, or an admin removes it. Say if you want the archive column added as its own change.
+3. **No Partner campaigns.** Campaign names are unique across the whole company, so a "name already taken" message would reveal other people's campaigns. Partners log activity only, with no campaign. Say if you want campaigns scoped to a stream (that needs a schema change).
+4. **Partner events and outreach are visible to admins.** An admin whose calendar or marketing scope is "all" sees a Partner's own events and outreach, because they live in the shared tables. Partners never see anyone else's.
+5. **Revenue-share projects are off limits to Partner income** on purpose, so a share can never be created or skipped by a Partner. An admin enters income for those.
+6. **Not clicked through in a browser.** Covered by tests and the type checker only; please click through the new pages.
+7. **Still to do on your side:** review `0017`; the earlier live items (migrations `0013` to `0016`, `UPLOAD_DIR`, re-applying Hamza Iqbal's Partner preset and assignments) are unchanged.
+
 ## Run log
 
 ### Run 1 (2026-11-18)
@@ -358,3 +390,6 @@ Built admin unarchive (the last agreed item): `/archive` page, restore for expen
 ### Run 8 (2026-11-21)
 Extra features after Phase 4 (rename to Partner, kinds of work, project lead, taxes and fees, revenue overview, expense tagging, documents and bills; report above). Migration file `drizzle/0016_projects_niches_money.sql` (a file only). Full suite: typecheck clean; full suite **575 passed, 0 failed** (48 files). You said "do it and push the changes": pushed the feature branch only; `main` untouched, nothing deployed, no migration run on any real database.
 Follow-up (2026-11-21): renamed the old role's label to "Revenue-share partner" and updated the tests. Full suite 575 passed, 0 failed.
+
+### Run 9 (2026-12-02)
+Partner workspace, Phases 5 to 7 (calendar, comparisons and downloads, income, My streams, My outreach; report above). Migration file `drizzle/0017_partner_workspace.sql` (a file only). Typecheck clean; full suite **619 passed, 0 failed** (52 files). Nothing pushed or deployed.

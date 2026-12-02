@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Field, FormMessage, Input, Select, Textarea } from "@/components/ui/Field";
+import { CHANNELS, CHANNEL_LABEL, OUTCOMES, OUTCOME_LABEL } from "@/lib/marketing";
 
 /** The three forms a partner uses: expenses, subscriptions and tasks. The server checks everything again. */
 export type PartnerState = { ok?: string; error?: string };
@@ -417,6 +418,131 @@ export function ArchiveButton({ id, action, label }: { id: string; action: Partn
       <input type="hidden" name="id" value={id} />
       <Button type="submit" variant="secondary" disabled={pending} className="self-start">{pending ? "Archiving…" : label}</Button>
       <Msg state={state} />
+    </form>
+  );
+}
+
+export type IncomeRow = { id: string; entryDate: string; client: string; description: string; amount: string; currency: string; fxRateToBase: string; invoiceRef: string; status: string; streamId: number | null; countryCode: string | null; projectId: string | null; notes: string; invoiceFileId?: string | null };
+
+/** A partner's income entry: add or edit. Never a representative, commission or share (the server refuses those anyway). */
+export function IncomeForm({ c, row, action, idPrefix }: { c: Choices; row?: IncomeRow; action: PartnerAction; idPrefix: string }) {
+  const [state, formAction, pending] = useActionState(action, {});
+  const p = idPrefix;
+  return (
+    <form action={formAction} className="grid gap-4 sm:grid-cols-2" noValidate>
+      {row && <input type="hidden" name="id" value={row.id} />}
+      <Field label="Date" htmlFor={`${p}-date`}>
+        <Input id={`${p}-date`} name="entryDate" type="date" required defaultValue={row?.entryDate} />
+      </Field>
+      <Field label="Client" htmlFor={`${p}-client`}>
+        <Input id={`${p}-client`} name="client" maxLength={200} defaultValue={row?.client} />
+      </Field>
+      <Field label="Description" htmlFor={`${p}-desc`}>
+        <Input id={`${p}-desc`} name="description" maxLength={500} defaultValue={row?.description} />
+      </Field>
+      <Field label="Invoice number" htmlFor={`${p}-ref`}>
+        <Input id={`${p}-ref`} name="invoiceRef" maxLength={80} defaultValue={row?.invoiceRef} />
+      </Field>
+      <Field label="Amount" htmlFor={`${p}-amount`}>
+        <Input id={`${p}-amount`} name="amount" inputMode="decimal" required defaultValue={row?.amount} />
+      </Field>
+      <Field label="Currency" htmlFor={`${p}-cur`}>
+        <Input id={`${p}-cur`} name="currency" maxLength={3} required defaultValue={row?.currency ?? c.baseCurrency} />
+      </Field>
+      <Field label={`Rate to ${c.baseCurrency}`} htmlFor={`${p}-fx`} hint="1 when the currency is the same">
+        <Input id={`${p}-fx`} name="fxRate" inputMode="decimal" defaultValue={row?.fxRateToBase ?? "1"} />
+      </Field>
+      <Field label="Status" htmlFor={`${p}-status`}>
+        <Select id={`${p}-status`} name="status" defaultValue={row?.status ?? "paid"}>
+          <option value="paid">Paid</option>
+          <option value="pending">Not paid yet</option>
+          <option value="overdue">Overdue</option>
+        </Select>
+      </Field>
+      <StreamCountry p={p} c={c} streamId={row?.streamId} countryCode={row?.countryCode} />
+      <Field label="Project" htmlFor={`${p}-project`} hint="Optional. Projects with revenue shares set by an admin cannot be used here." className="sm:col-span-2">
+        <Select id={`${p}-project`} name="projectId" defaultValue={row?.projectId ?? ""}>
+          <option value="">No project</option>
+          {c.projects.map((x) => (
+            <option key={x.id} value={x.id}>{x.name}</option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Notes" htmlFor={`${p}-notes`} className="sm:col-span-2">
+        <Textarea id={`${p}-notes`} name="notes" rows={2} maxLength={5000} defaultValue={row?.notes} />
+      </Field>
+      <Field label="Invoice" htmlFor={`${p}-doc`} hint={row?.invoiceFileId ? "An invoice is already attached. Choosing another replaces it. PDF, PNG, JPG or WebP." : "Optional. PDF, PNG, JPG or WebP, up to 10 MB."} className="sm:col-span-2">
+        <Input id={`${p}-doc`} name="attachment" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" />
+        {row?.invoiceFileId && <a href={`/api/files/${row.invoiceFileId}?download=1`} className="mt-1 text-sm text-accent-text hover:underline">Download the attached invoice</a>}
+      </Field>
+      <div className="flex flex-col gap-3 sm:col-span-2">
+        <Msg state={state} />
+        <Button type="submit" disabled={pending} className="self-start">{pending ? "Saving…" : row ? "Save income" : "Add income"}</Button>
+      </div>
+    </form>
+  );
+}
+
+export type ActivityRow = { id: string; occurredAt: string; channel: string; contactName: string; contactCompany: string; outcome: string; dealValue: string; dealCurrency: string; dealFxRate: string; streamId: number | null; notes: string };
+
+/** A partner's outreach: a call, email or referral in one of their streams. Always logged as themselves, never in a campaign. */
+export function ActivityForm({ c, row, action, idPrefix }: { c: Choices; row?: ActivityRow; action: PartnerAction; idPrefix: string }) {
+  const [state, formAction, pending] = useActionState(action, {});
+  const [outcome, setOutcome] = useState(row?.outcome ?? "no_response");
+  const p = idPrefix;
+  return (
+    <form action={formAction} className="grid gap-4 sm:grid-cols-2" noValidate>
+      {row && <input type="hidden" name="id" value={row.id} />}
+      <Field label="When" htmlFor={`${p}-when`}>
+        <Input id={`${p}-when`} name="occurredAt" type="datetime-local" required defaultValue={row?.occurredAt} />
+      </Field>
+      <Field label="Stream" htmlFor={`${p}-stream`}>
+        <Select id={`${p}-stream`} name="streamId" required defaultValue={row?.streamId ?? c.streams[0]?.id}>
+          {c.streams.map((s) => (
+            <option key={s.id} value={s.id}>{s.name}</option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Channel" htmlFor={`${p}-channel`}>
+        <Select id={`${p}-channel`} name="channel" defaultValue={row?.channel ?? "email"}>
+          {CHANNELS.map((k) => (
+            <option key={k} value={k}>{CHANNEL_LABEL[k]}</option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="What happened" htmlFor={`${p}-outcome`}>
+        <Select id={`${p}-outcome`} name="outcome" value={outcome} onChange={(e) => setOutcome(e.target.value)}>
+          {OUTCOMES.map((k) => (
+            <option key={k} value={k}>{OUTCOME_LABEL[k]}</option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Who you contacted" htmlFor={`${p}-name`}>
+        <Input id={`${p}-name`} name="contactName" required maxLength={200} defaultValue={row?.contactName} />
+      </Field>
+      <Field label="Their company" htmlFor={`${p}-company`}>
+        <Input id={`${p}-company`} name="contactCompany" maxLength={200} defaultValue={row?.contactCompany} />
+      </Field>
+      {outcome === "deal_won" && (
+        <>
+          <Field label="Deal value" htmlFor={`${p}-deal`} hint="Optional">
+            <Input id={`${p}-deal`} name="dealValue" inputMode="decimal" defaultValue={row?.dealValue} />
+          </Field>
+          <Field label="Currency" htmlFor={`${p}-dcur`}>
+            <Input id={`${p}-dcur`} name="dealCurrency" maxLength={3} defaultValue={row?.dealCurrency || c.baseCurrency} />
+          </Field>
+          <Field label={`Rate to ${c.baseCurrency}`} htmlFor={`${p}-dfx`} hint="1 when the currency is the same">
+            <Input id={`${p}-dfx`} name="dealFxRate" inputMode="decimal" defaultValue={row?.dealFxRate || "1"} />
+          </Field>
+        </>
+      )}
+      <Field label="Notes" htmlFor={`${p}-notes`} className="sm:col-span-2">
+        <Textarea id={`${p}-notes`} name="notes" rows={2} maxLength={5000} defaultValue={row?.notes} />
+      </Field>
+      <div className="flex flex-col gap-3 sm:col-span-2">
+        <Msg state={state} />
+        <Button type="submit" disabled={pending} className="self-start">{pending ? "Saving…" : row ? "Save outreach" : "Log outreach"}</Button>
+      </div>
     </form>
   );
 }

@@ -364,7 +364,7 @@ async function checkRefs(
   return rep[0]?.rate ?? null;
 }
 
-function incomeValues(input: IncomeInput) {
+export function incomeValues(input: IncomeInput) {
   const parsed = incomeInput.safeParse(input);
   if (!parsed.success) throw new RuleError(parsed.error.issues[0]?.message ?? "Check the entry and try again.");
   const v = parsed.data;

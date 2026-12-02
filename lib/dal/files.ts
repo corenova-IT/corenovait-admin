@@ -10,7 +10,7 @@ import type { AppModule } from "@/lib/permissions";
 import { actorRef, writeAudit } from "./audit";
 import { RuleError, hasPerm, requirePerm, rowAllowed, type Actor } from "./guard";
 import { expenseRecordHidden, financeRecordVisible, incomeRecordHidden } from "./finance";
-import { partnerExpenseFileVisible } from "./partner-files";
+import { partnerExpenseFileVisible, partnerIncomeFileVisible } from "./partner-files";
 
 /**
  * Uploads live in UPLOAD_DIR, outside the app folder and the public web root,
@@ -86,7 +86,9 @@ export async function getFileForDownload(actor: Actor, id: string) {
   if (!f) return null;
   // a partner's expense documents: that partner (own expense) and admins who can see it, nobody else
   if (f.module === "stream_partner") {
-    if (f.entityType !== "expenses" || !f.entityId || !KEY.test(f.storageKey) || !(await partnerExpenseFileVisible(actor, f.entityId))) return null;
+    if (!f.entityId || !KEY.test(f.storageKey)) return null;
+    const visible = f.entityType === "expenses" ? await partnerExpenseFileVisible(actor, f.entityId) : f.entityType === "income_entries" ? await partnerIncomeFileVisible(actor, f.entityId) : false;
+    if (!visible) return null;
     return { name: f.originalName, mimeType: f.mimeType, bytes: await readFile(path.join(uploadDir(), f.storageKey)) };
   }
   if (!hasPerm(actor, f.module, "view")) return null;

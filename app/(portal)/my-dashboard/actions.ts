@@ -11,6 +11,8 @@ import * as ded from "@/lib/dal/income-deductions";
 import { deductionItemsFromForm } from "@/lib/deduction-form";
 import { payInputFromForm } from "@/lib/pay-form";
 import * as w from "@/lib/dal/partner-writes";
+import * as inc from "@/lib/dal/partner-income";
+import * as mk from "@/lib/dal/partner-marketing";
 import { inviteEmail, sendMail } from "@/lib/email";
 import { RuleError } from "@/lib/dal/guard";
 import { limiters, slowDown } from "@/lib/rate-limit";
@@ -327,6 +329,64 @@ export async function saveDeductions(_prev: PartnerState, fd: FormData): Promise
   try {
     await ded.setDeductions(g.actor, id.data, deductionItemsFromForm(fd));
     return done("Taxes and fees saved.");
+  } catch (e) {
+    return { error: errorMessage(e) };
+  }
+}
+
+/** A partner's own income. The server checks stream, country and project again, and never takes a representative. */
+export async function saveIncome(_prev: PartnerState, fd: FormData): Promise<PartnerState> {
+  const g = await actorWithPerm("stream_partner", str(fd, "id") ? "edit" : "create");
+  if (!g.actor) return { error: g.error };
+  const id = str(fd, "id");
+  if (id && !uuid.safeParse(id).success) return { error: "That no longer exists." };
+  const status = str(fd, "status");
+  const input = {
+    entryDate: str(fd, "entryDate"),
+    streamId: str(fd, "streamId"),
+    countryCode: str(fd, "countryCode"),
+    client: str(fd, "client"),
+    description: str(fd, "description"),
+    amount: str(fd, "amount"),
+    currency: str(fd, "currency"),
+    fxRate: str(fd, "fxRate") || "1",
+    invoiceRef: str(fd, "invoiceRef"),
+    status: (status === "paid" || status === "overdue" ? status : "pending") as "pending",
+    projectId: str(fd, "projectId") || null,
+    notes: str(fd, "notes"),
+  };
+  try {
+    const doc = await documentFrom(fd, g.actor.userId);
+    if (id) await inc.updateMyIncome(g.actor, id, input, doc);
+    else await inc.createMyIncome(g.actor, input, doc);
+    return done(id ? "Income saved." : "Income added.");
+  } catch (e) {
+    return { error: errorMessage(e) };
+  }
+}
+
+/** Log or correct one of THEIR outreach entries. Always as themselves, never in a campaign; the server checks the stream again. */
+export async function saveActivity(_prev: PartnerState, fd: FormData): Promise<PartnerState> {
+  const g = await actorWithPerm("stream_partner", str(fd, "id") ? "edit" : "create");
+  if (!g.actor) return { error: g.error };
+  const id = str(fd, "id");
+  if (id && !uuid.safeParse(id).success) return { error: "That no longer exists." };
+  const input = {
+    streamId: str(fd, "streamId"),
+    occurredAt: str(fd, "occurredAt"),
+    channel: str(fd, "channel") as "email",
+    outcome: str(fd, "outcome") as "no_response",
+    contactName: str(fd, "contactName"),
+    contactCompany: str(fd, "contactCompany"),
+    dealValue: str(fd, "dealValue"),
+    dealCurrency: str(fd, "dealCurrency"),
+    dealFxRate: str(fd, "dealFxRate"),
+    notes: str(fd, "notes"),
+  };
+  try {
+    if (id) await mk.updateMyActivity(g.actor, id, input);
+    else await mk.createMyActivity(g.actor, input);
+    return done(id ? "Outreach saved." : "Outreach logged.");
   } catch (e) {
     return { error: errorMessage(e) };
   }

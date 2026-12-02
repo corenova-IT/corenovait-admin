@@ -96,6 +96,9 @@ export default async function MyDashboardPage() {
         actions={
           <>
             <ButtonLink href="/my-dashboard/calendar" variant="secondary">Calendar</ButtonLink>
+            <ButtonLink href="/my-dashboard/income" variant="secondary">Income</ButtonLink>
+            <ButtonLink href="/my-dashboard/streams" variant="secondary">Streams</ButtonLink>
+            <ButtonLink href="/my-dashboard/marketing" variant="secondary">Outreach</ButtonLink>
             <ButtonLink href="/my-dashboard/expenses" variant="secondary">Expenses</ButtonLink>
             <ButtonLink href="/my-dashboard/subscriptions" variant="secondary">Subscriptions</ButtonLink>
             <ButtonLink href="/my-dashboard/tasks" variant="secondary">Tasks</ButtonLink>
