@@ -19,7 +19,7 @@ export default async function MyIncomePage() {
   const [rows, c] = await Promise.all([myIncome(actor), myFormChoices(actor)]);
   return (
     <>
-      <PageHeader title="My income" subtitle="Payments from clients in your streams and countries" actions={<Link href="/my-dashboard" className="text-sm text-accent-text hover:underline">Back to my dashboard</Link>} />
+      <PageHeader title="My income" subtitle="Money clients paid you, or still owe you. Add each payment here and attach the invoice if you have one." actions={<Link href="/my-dashboard" className="text-sm text-accent-text hover:underline">Back to my dashboard</Link>} />
       {!c.hasData ? (
         <Card>
           <EmptyState title="Nothing to show yet">You need at least one stream and one country before you can add income. Ask an admin.</EmptyState>

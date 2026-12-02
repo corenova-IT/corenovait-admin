@@ -15,7 +15,7 @@ export default async function MyMoneyPage({ searchParams }: { searchParams: Prom
   const data = await myProjectMoney(actor, { from: sp.from, to: sp.to });
   return (
     <>
-      <PageHeader title="Revenue overview" subtitle="What each project earned, what taxes and fees took, and what it cost" actions={<><a href={`/api/my-dashboard/export?kind=projects&from=${data.from}&to=${data.to}`} className={buttonClass("secondary")}>Download CSV</a><Link href="/my-dashboard" className="text-sm text-accent-text hover:underline">Back to my dashboard</Link></>} />
+      <PageHeader title="Revenue overview" subtitle="For each project: what you earned, what taxes and fees took, what it cost, and what you kept." actions={<><a href={`/api/my-dashboard/export?kind=projects&from=${data.from}&to=${data.to}`} className={buttonClass("secondary")}>Download CSV</a><Link href="/my-dashboard" className="text-sm text-accent-text hover:underline">Back to my dashboard</Link></>} />
       <form method="get" className="mb-4 flex flex-wrap items-end gap-3 text-sm">
         <label className="flex flex-col gap-1 text-muted">From<input type="date" name="from" defaultValue={sp.from ?? data.from} className="rounded-[10px] border border-line bg-surface px-2 py-1 text-ink" /></label>
         <label className="flex flex-col gap-1 text-muted">To<input type="date" name="to" defaultValue={sp.to ?? data.to} className="rounded-[10px] border border-line bg-surface px-2 py-1 text-ink" /></label>

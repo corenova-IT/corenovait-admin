@@ -17,7 +17,7 @@ export default async function MyTasksPage() {
   const [rows, c] = await Promise.all([myTasks(actor), myFormChoices(actor)]);
   return (
     <>
-      <PageHeader title="My tasks" subtitle="Tasks and deadlines in your streams" actions={<Link href="/my-dashboard" className="text-sm text-accent-text hover:underline">Back to my dashboard</Link>} />
+      <PageHeader title="My tasks" subtitle="Things to do, with due dates. Give a task to yourself or one of your team and tick it off when done." actions={<Link href="/my-dashboard" className="text-sm text-accent-text hover:underline">Back to my dashboard</Link>} />
       {!c.hasData ? (
         <Card>
           <EmptyState title="Nothing to show yet">You need at least one stream and one country before you can add tasks. Ask an admin.</EmptyState>

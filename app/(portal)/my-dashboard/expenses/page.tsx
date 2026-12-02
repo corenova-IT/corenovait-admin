@@ -18,7 +18,7 @@ export default async function MyExpensesPage() {
   const [rows, c] = await Promise.all([myExpenses(actor), myFormChoices(actor)]);
   return (
     <>
-      <PageHeader title="My expenses" subtitle="Costs in your streams and countries" actions={<Link href="/my-dashboard" className="text-sm text-accent-text hover:underline">Back to my dashboard</Link>} />
+      <PageHeader title="My expenses" subtitle="Money you spent on your work, like software, ads or tools. Add each cost here so your profit is right." actions={<Link href="/my-dashboard" className="text-sm text-accent-text hover:underline">Back to my dashboard</Link>} />
       {!c.hasData ? (
         <Card>
           <EmptyState title="Nothing to show yet">You need at least one stream and one country before you can add expenses. Ask an admin.</EmptyState>

@@ -41,7 +41,7 @@ export default async function MyTeamPage() {
   const payData = await Promise.all(people.map(async (p) => ({ id: p.id, plans: await payPlansFor(actor, p.id), choices: await payFormChoices(actor, p.id), time: await employeeShifts(actor, p.id) })));
   return (
     <>
-      <PageHeader title="My team" subtitle="Your employees, their projects and tasks" actions={<Link href="/my-dashboard" className="text-sm text-accent-text hover:underline">Back to my dashboard</Link>} />
+      <PageHeader title="My team" subtitle="The people who work for you. Invite them, see their hours and what they are working on." actions={<Link href="/my-dashboard" className="text-sm text-accent-text hover:underline">Back to my dashboard</Link>} />
       <div className="flex flex-col gap-[var(--space-gap)]">
         <Card>
           <CardHeader title="Invite an employee" />

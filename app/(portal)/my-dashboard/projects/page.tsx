@@ -33,7 +33,7 @@ export default async function MyProjectsPage() {
   const leads = staff;
   return (
     <>
-      <PageHeader title="My projects" subtitle="Projects in your streams, and who works on them" actions={<Link href="/my-dashboard" className="text-sm text-accent-text hover:underline">Back to my dashboard</Link>} />
+      <PageHeader title="My projects" subtitle="The jobs you are working on. Add a project, choose its kind of work, and say who works on it." actions={<Link href="/my-dashboard" className="text-sm text-accent-text hover:underline">Back to my dashboard</Link>} />
       <div className="flex flex-col gap-[var(--space-gap)]">
         <Card>
           <CardHeader title="Add a project" />

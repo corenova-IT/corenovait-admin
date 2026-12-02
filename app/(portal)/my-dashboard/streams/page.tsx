@@ -27,7 +27,7 @@ export default async function MyStreamsPage() {
   const money = (n: number) => formatMoney(n, d.baseCurrency);
   return (
     <>
-      <PageHeader title="My streams" subtitle={`Your countries: ${d.countries.map((c) => c.name).join(", ")}`} actions={back} />
+      <PageHeader title="My streams" subtitle={`Each place you earn from, with its money and projects. Your countries: ${d.countries.map((c) => c.name).join(", ")}`} actions={back} />
       <div className="flex flex-col gap-[var(--space-gap)]">
         {d.streams.map((s) => (
           <Card key={s.id}>

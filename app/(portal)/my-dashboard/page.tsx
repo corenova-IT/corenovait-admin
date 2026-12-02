@@ -29,7 +29,7 @@ export default async function MyDashboardPage() {
   if (!d.hasData) {
     return (
       <>
-        <PageHeader title="My dashboard" subtitle="The streams and countries you run" />
+        <PageHeader title="My dashboard" subtitle="A quick look at your money this month: what came in, what went out, and what you kept." />
         <Card>
           <EmptyState title="Nothing to show yet">
             {mine.streams.length === 0

@@ -21,7 +21,7 @@ export default async function MyOutreachPage() {
   if (!c.hasData) {
     return (
       <>
-        <PageHeader title="My outreach" subtitle="Calls, emails and referrals in your streams" actions={back} />
+        <PageHeader title="My outreach" subtitle="Keep a note each time you contact someone to find work: a call, an email or a referral. See how many replied." actions={back} />
         <Card>
           <EmptyState title="Nothing to show yet">You need at least one stream and one country before you can log outreach. Ask an admin.</EmptyState>
         </Card>
@@ -31,7 +31,7 @@ export default async function MyOutreachPage() {
   const s = d.summary;
   return (
     <>
-      <PageHeader title="My outreach" subtitle="Calls, emails and referrals in your streams" actions={back} />
+      <PageHeader title="My outreach" subtitle="Keep a note each time you contact someone to find work: a call, an email or a referral. See how many replied." actions={back} />
       <div className="flex flex-col gap-[var(--space-gap)]">
         <Card>
           <CardHeader title="Your numbers" />
