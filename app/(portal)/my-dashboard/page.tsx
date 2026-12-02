@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/Badge";
-import { ButtonLink } from "@/components/ui/Button";
+import { ButtonLink, buttonClass } from "@/components/ui/Button";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { DataTable, type Column } from "@/components/ui/DataTable";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -7,7 +7,9 @@ import { EmptyState } from "@/components/ui/States";
 import { StatCard } from "@/components/ui/StatCard";
 import { requirePerm } from "@/lib/auth/session";
 import { myDashboard, type DashboardData, type StreamFigures } from "@/lib/dal/partner-dashboard";
+import { myTrends, type Trend } from "@/lib/dal/partner-reports";
 import { myAssignments } from "@/lib/dal/stream-partners";
+import { hasPerm } from "@/lib/dal/guard";
 import { dueLabel, fmtDate } from "@/lib/format";
 import { formatMoney } from "@/lib/money";
 
@@ -19,7 +21,8 @@ type Task = DashboardData["tasks"]["upcoming"][number];
 /** A partner's own page. Everything on it comes through lib/dal/scope.ts: only their streams and countries. */
 export default async function MyDashboardPage() {
   const actor = await requirePerm("stream_partner");
-  const [mine, d] = await Promise.all([myAssignments(actor), myDashboard(actor)]);
+  const [mine, d, tr] = await Promise.all([myAssignments(actor), myDashboard(actor), myTrends(actor)]);
+  const canExport = hasPerm(actor, "stream_partner", "export");
   const base = d.baseCurrency;
   const money = (minor: number) => formatMoney(minor, base, { cents: false });
 
@@ -46,6 +49,13 @@ export default async function MyDashboardPage() {
     { key: "costs", header: "Costs this month", align: "right", hideBelow: "sm", cell: (s) => money(s.costsMonthBaseMinor) },
     { key: "net", header: "Net this month", align: "right", cell: (s) => <span className={s.netMonthBaseMinor < 0 ? "text-danger-text" : "text-ink"}>{money(s.netMonthBaseMinor)}</span> },
     { key: "nettotal", header: "Net, all time", align: "right", hideBelow: "lg", cell: (s) => money(s.netTotalBaseMinor) },
+  ];
+  const pct = (v: number | null) => (v === null ? "no earlier figure" : `${v > 0 ? "+" : ""}${v}%`);
+  const trendColumns: Column<Trend>[] = [
+    { key: "period", header: "Period", cell: (x) => <span className="font-semibold text-ink">{x.label}</span> },
+    { key: "rev", header: "Revenue", align: "right", cell: (x) => <div><p className="text-ink">{money(x.current.revenueBaseMinor)}</p><p className="text-xs text-muted">before {money(x.previous.revenueBaseMinor)} · {pct(x.revenueChangePct)}</p></div> },
+    { key: "profit", header: "Profit", align: "right", cell: (x) => <div><p className={x.current.profitBaseMinor < 0 ? "text-danger-text" : "text-ink"}>{money(x.current.profitBaseMinor)}</p><p className="text-xs text-muted">before {money(x.previous.profitBaseMinor)} · {pct(x.profitChangePct)}</p></div> },
+    { key: "margin", header: "Margin", align: "right", hideBelow: "sm", cell: (x) => <div><p className="text-ink">{x.current.marginPct === null ? "No revenue" : `${x.current.marginPct}%`}</p><p className="text-xs text-muted">before {x.previous.marginPct === null ? "no revenue" : `${x.previous.marginPct}%`}</p></div> },
   ];
   const paymentColumns: Column<Payment>[] = [
     {
@@ -85,6 +95,7 @@ export default async function MyDashboardPage() {
         subtitle={`${mine.streams.map((s) => s.name).join(", ")} · ${mine.countries.map((c) => c.name).join(", ")} · in ${base}`}
         actions={
           <>
+            <ButtonLink href="/my-dashboard/calendar" variant="secondary">Calendar</ButtonLink>
             <ButtonLink href="/my-dashboard/expenses" variant="secondary">Expenses</ButtonLink>
             <ButtonLink href="/my-dashboard/subscriptions" variant="secondary">Subscriptions</ButtonLink>
             <ButtonLink href="/my-dashboard/tasks" variant="secondary">Tasks</ButtonLink>
@@ -104,10 +115,25 @@ export default async function MyDashboardPage() {
         <StatCard label="Revenue, all time" value={money(o.revenueTotalBaseMinor)} detail="Paid income" />
         <StatCard label="Net, all time" value={money(o.netTotalBaseMinor)} detail="Paid income minus costs" />
         <StatCard label="Open tasks" value={String(d.tasks.open)} noteTone={d.tasks.overdue ? "red" : "green"} note={d.tasks.overdue ? `${d.tasks.overdue} overdue` : "None overdue"} />
+        <StatCard label="Profit margin, this month" value={o.revenueMonthBaseMinor ? `${Math.round((o.netMonthBaseMinor / o.revenueMonthBaseMinor) * 1000) / 10}%` : "No revenue"} detail="Net as a share of revenue" />
         <StatCard label="Payments due in 30 days" value={money(d.dueWithin30DaysBaseMinor)} detail="Subscriptions and renewals" />
       </div>
 
       <div className="flex flex-col gap-[var(--space-gap)]">
+        <Card>
+          <CardHeader title="Compared with before" subtitle={`This month, quarter and year against the one before · in ${base}. The current period is still running.`} />
+          <DataTable caption="Comparison with the previous period" columns={trendColumns} rows={tr.trends} rowKey={(x) => x.period} />
+        </Card>
+        {canExport && (
+          <Card>
+            <CardHeader title="Download my figures" subtitle="A CSV file of your own streams and countries for this year so far" />
+            <div className="flex flex-wrap gap-3 px-5 pb-5">
+              <a href="/api/my-dashboard/export?kind=income" className={buttonClass("secondary")}>Income</a>
+              <a href="/api/my-dashboard/export?kind=expenses" className={buttonClass("secondary")}>Expenses</a>
+              <a href="/api/my-dashboard/export?kind=projects" className={buttonClass("secondary")}>Projects</a>
+            </div>
+          </Card>
+        )}
         <Card>
           <CardHeader title="By stream" subtitle={`Revenue, costs and net for each of your streams · ${d.monthLabel}`} />
           <DataTable caption="Figures by stream" columns={streamColumns} rows={d.perStream} rowKey={(s) => String(s.streamId)} />

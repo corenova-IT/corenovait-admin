@@ -78,13 +78,18 @@ export type DashboardConds = { income: SQL | undefined; expense: SQL | undefined
 export async function myDashboard(actor: Actor): Promise<DashboardData> {
   const scope = partnerScope(actor);
   const db = getDb();
-  return computeDashboard(db, scope, {
+  return computeDashboard(db, scope, myConds(db, actor));
+}
+
+/** The row conditions for the signed-in partner's own money, tasks and payments (also used by their trends and downloads). */
+export function myConds(db: Db | Tx, actor: Actor): DashboardConds {
+  return {
     income: and(moneyRowsWhere(actor, { streamId: incomeEntries.streamId, countryCode: incomeEntries.countryCode }), notHiddenFrom(db, actor, incomeEntries.projectId)),
     expense: and(moneyRowsWhere(actor, { streamId: expenses.streamId, countryCode: expenses.countryCode }), isNull(expenses.archivedAt)),
     subscription: and(moneyRowsWhere(actor, { streamId: subscriptions.streamId, countryCode: subscriptions.countryCode }), eq(subscriptions.status, "active")),
     task: and(streamRowsWhere(actor, { streamId: tasks.streamId }), notHiddenFrom(db, actor, tasks.projectId), isNull(tasks.archivedAt)),
     pay: and(moneyRowsWhere(actor, { streamId: pay.streamId, countryCode: pay.countryCode }), isNotNull(pay.costDate)),
-  });
+  };
 }
 
 /**

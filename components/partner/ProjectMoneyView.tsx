@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/ui/States";
 import { StatCard } from "@/components/ui/StatCard";
 import { fmtDate } from "@/lib/format";
 import { formatMoney, minorToInput } from "@/lib/money";
+import { marginPct } from "@/lib/dal/analytics";
 import type { MoneyEntry, MoneyOverview } from "@/lib/dal/project-money";
 
 type Action = (p: { ok?: string; error?: string }, fd: FormData) => Promise<{ ok?: string; error?: string }>;
@@ -17,6 +18,11 @@ export function ProjectMoneyView({ data, entries, saveDeductions }: { data: Mone
   const base = data.baseCurrency;
   const m = (n: number) => formatMoney(n, base, { cents: false });
   const t = data.totals;
+  const margin = (profit: number, revenue: number) => {
+    const v = marginPct(profit, revenue);
+    return v === null ? null : `${v}%`;
+  };
+  const overallMargin = margin(t.profitBaseMinor, t.grossBaseMinor);
   return (
     <>
       <div className="mb-[var(--space-gap)] grid grid-cols-1 gap-cards @min-[34rem]:grid-cols-2 @min-[60rem]:grid-cols-5">
@@ -24,7 +30,7 @@ export function ProjectMoneyView({ data, entries, saveDeductions }: { data: Mone
         <StatCard label="Taxes and fees" value={m(t.deductionsBaseMinor)} detail="Deducted from that income" />
         <StatCard label="After taxes and fees" value={m(t.netBaseMinor)} detail="What was left" />
         <StatCard label="Costs" value={m(t.expensesBaseMinor + t.payBaseMinor)} detail={`Expenses ${m(t.expensesBaseMinor)} + employee pay ${m(t.payBaseMinor)}`} />
-        <StatCard label="Profit" value={m(t.profitBaseMinor)} noteTone={t.profitBaseMinor < 0 ? "red" : "green"} note="After taxes, fees and all costs" />
+        <StatCard label="Profit" value={m(t.profitBaseMinor)} noteTone={t.profitBaseMinor < 0 ? "red" : "green"} note={overallMargin ? `${overallMargin} profit margin` : "After taxes, fees and all costs"} detail={overallMargin ? "After taxes, fees and all costs" : "No paid income in this period"} />
       </div>
       {t.pendingBaseMinor > 0 && <p className="mb-4 text-sm text-muted">Income not paid yet (not counted above): {m(t.pendingBaseMinor)}.</p>}
 
@@ -45,7 +51,7 @@ export function ProjectMoneyView({ data, entries, saveDeductions }: { data: Mone
                           <span className="font-semibold text-ink">{r.name}</span>
                           <span className="ml-2 text-sm text-muted">{[r.stream, r.niche && (r.subNiche ? `${r.niche} / ${r.subNiche}` : r.niche), r.leadName && `led by ${r.leadName}`].filter(Boolean).join(" · ")}</span>
                         </span>
-                        <span className={r.profitBaseMinor < 0 ? "text-danger-text" : "text-ink"}>Profit {m(r.profitBaseMinor)}</span>
+                        <span className={r.profitBaseMinor < 0 ? "text-danger-text" : "text-ink"}>Profit {m(r.profitBaseMinor)}{margin(r.profitBaseMinor, r.grossBaseMinor) && <span className="ml-1 text-sm text-muted">({margin(r.profitBaseMinor, r.grossBaseMinor)} margin)</span>}</span>
                       </span>
                       <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
                         <div><dt className="text-muted">Total amount</dt><dd className="text-ink">{r.currencies.length ? r.currencies.map((c) => formatMoney(c.grossMinor, c.currency)).join(" + ") : m(0)}{r.currencies.some((c) => c.currency !== base) && <span className="block text-xs text-muted">{m(r.grossBaseMinor)} in {base}</span>}</dd></div>

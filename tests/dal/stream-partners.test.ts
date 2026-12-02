@@ -88,7 +88,8 @@ describe("the roles", () => {
   it("adds the Partner and Employee presets, each with only its own module", async () => {
     for (const [id, module] of [["stream_partner", "stream_partner"], ["employee", "employee"]] as const) {
       const perms = await t.db.select().from(t.schema.presetPermissions).where(eq(t.schema.presetPermissions.presetId, id));
-      expect(perms).toEqual([{ presetId: id, module, canView: true, canCreate: true, canEdit: true, canDelete: false, canExport: false, scope: "own" }]);
+      // a Partner can also download their own figures (migration 0017); an Employee never can
+      expect(perms).toEqual([{ presetId: id, module, canView: true, canCreate: true, canEdit: true, canDelete: false, canExport: id === "stream_partner", scope: "own" }]);
     }
     const sp = await as(ids.sp1);
     const emp = await as(ids.emp);

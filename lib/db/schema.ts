@@ -850,6 +850,8 @@ export const marketingActivities = mysqlTable(
       sql`round(\`deal_value_minor\` * \`deal_fx_rate_to_base\`)`,
       { mode: "stored" }
     ),
+    /** the revenue stream this outreach is for (set when a Partner logs it; null for company-wide outreach) */
+    streamId: int("stream_id").references(() => streams.id),
     /** who did the outreach; drives the "assigned" scope */
     ownerId: userRef("owner_id")
       .notNull()
@@ -867,6 +869,7 @@ export const marketingActivities = mysqlTable(
     index("mkt_owner_idx").on(t.ownerId),
     index("mkt_created_by_idx").on(t.createdBy),
     index("mkt_campaign_idx").on(t.campaignId),
+    index("mkt_stream_idx").on(t.streamId),
     index("mkt_channel_idx").on(t.channel, t.occurredAt),
     // a value only on a won deal, and then all three money fields together
     check(
