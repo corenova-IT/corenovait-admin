@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { actorForAction, errorMessage } from "@/lib/auth/session";
+import { recordProjectPayment, setProjectPaymentStatus } from "@/lib/dal/project-payment";
 import * as projects from "@/lib/dal/projects";
 
 /** Owner-only. The data-access layer checks "owner + two-factor done" again on every call. */
@@ -123,6 +124,35 @@ export async function saveHiddenFrom(_prev: ProjectState, fd: FormData): Promise
   try {
     await projects.setProjectHiddenFrom(g.actor, id.data, ids);
     return done(ids.length ? `Hidden from ${ids.length} ${ids.length === 1 ? "person" : "people"}.` : "Visible to everyone with access.");
+  } catch (e) {
+    return { error: errorMessage(e) };
+  }
+}
+
+export async function recordPayment(_prev: ProjectState, fd: FormData): Promise<ProjectState> {
+  const g = await ownerOnly();
+  if (!g.actor) return { error: g.error };
+  const id = uuid.safeParse(str(fd, "id"));
+  if (!id.success) return bad("That project");
+  try {
+    await recordProjectPayment(g.actor, id.data, { amount: str(fd, "amount"), date: str(fd, "date"), countryCode: str(fd, "countryCode"), status: str(fd, "status") });
+    revalidatePath("/", "layout");
+    return done(str(fd, "status") === "pending" ? "Saved as due." : "Saved as paid.");
+  } catch (e) {
+    return { error: errorMessage(e) };
+  }
+}
+
+export async function setPaymentStatus(_prev: ProjectState, fd: FormData): Promise<ProjectState> {
+  const g = await ownerOnly();
+  if (!g.actor) return { error: g.error };
+  const id = uuid.safeParse(str(fd, "id"));
+  const entry = uuid.safeParse(str(fd, "entryId"));
+  if (!id.success || !entry.success) return bad("That payment");
+  try {
+    await setProjectPaymentStatus(g.actor, id.data, entry.data, str(fd, "paid") === "1");
+    revalidatePath("/", "layout");
+    return done("Payment updated.");
   } catch (e) {
     return { error: errorMessage(e) };
   }

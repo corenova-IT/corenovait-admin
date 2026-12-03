@@ -460,3 +460,10 @@ Requested in chat after live use. **Migration `drizzle/0019_project_dates_rates.
 - **Action needed after deploy:** set the USD, PKR and GBP rates in Settings, otherwise project prices in those currencies show no conversion.
 - Not clicked through in a browser. Full suite 644 of 644 passed. Merged to `main` and deployed on request.
 
+
+### Run 15 (2026-12-03)
+Requested in chat: a completed project's money showed nowhere, because totals count only paid income entries. No migration.
+- Each project now has a **Payments** panel (partners: My projects; Owner: Projects, "Paid / due" button): add what is not yet recorded as **paid** or **due**, and switch each payment between the two. Marking paid dates it today.
+- These are ordinary income entries (`lib/dal/project-payment.ts`), so the existing income rules apply: scope, audit, shares, and a partner can change only their own entries without shares. Rate is the company rate from Settings; the project's taxes and fees are applied in proportion. Paid and due together can't exceed the price.
+- Marking a project "Completed" still records no money.
+- Not clicked through in a browser. Tests: `tests/dal/project-payment.test.ts` (4). Full suite 648 of 648 passed. Merged to `main` and deployed on request.

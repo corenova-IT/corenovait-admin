@@ -9,6 +9,8 @@ import { Drawer } from "@/components/ui/Dialog";
 import { Field, Input, Select } from "@/components/ui/Field";
 import { useKeepValues } from "@/components/ui/useKeepValues";
 import { ProjectInfoFields, type OptionLists, type ProjectInfoRow } from "@/components/partner/PartnerForms";
+import { ProjectPayments } from "@/components/partner/ProjectPayments";
+import type { PaymentDue } from "@/lib/project-payments";
 import { formatMoney, minorToInput } from "@/lib/money";
 import { PROJECT_STATUS_LABEL, type ProjectStatus } from "@/lib/project-info";
 
@@ -48,7 +50,8 @@ export type PartnerChoice = { id: string; name: string; active: boolean };
 export type PersonItem = { id: string; name: string; email: string; status: "invited" | "active" | "deactivated" };
 export type StreamItem = { id: number; name: string };
 
-type Actions = { save: Action; setActive: Action; remove: Action; saveHidden: Action; savePartners: Action };
+type Actions = { save: Action; setActive: Action; remove: Action; saveHidden: Action; savePartners: Action; pay: Action; payStatus: Action };
+type Payments = { due: Record<string, PaymentDue>; countries: Array<{ code: string; name: string }>; today: string };
 
 function useCloseOnOk(state: State, close: () => void) {
   useEffect(() => {
@@ -267,7 +270,9 @@ function ProjectRow({
   base,
   actions,
   extras,
+  payments,
 }: {
+  payments: Payments;
   project: ProjectItem;
   people: PersonItem[];
   choices: PartnerChoice[];
@@ -283,6 +288,8 @@ function ProjectRow({
   const closeAccess = useCallback(() => setAccess(false), []);
   const closePartners = useCallback(() => setPartners(false), []);
   const hiddenCount = project.hiddenFrom.length;
+  const [paying, setPaying] = useState(false);
+  const due = payments.due[project.id];
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4">
       <div className="min-w-0 flex-[1_1_16rem]">
@@ -304,6 +311,9 @@ function ProjectRow({
         {project.workNotes && <p className="mt-1 line-clamp-2 whitespace-pre-wrap text-sm text-ink-2">{project.workNotes}</p>}
       </div>
       <div className="flex flex-wrap items-start gap-2">
+        <Button variant="secondary" size="sm" onClick={() => setPaying(true)} aria-label={`Payments for ${project.name}`}>
+          Paid / due
+        </Button>
         <Button variant="secondary" size="sm" onClick={() => setPartners(true)} aria-label={`Partners and shares for ${project.name}`}>
           Partners &amp; shares
         </Button>
@@ -316,6 +326,9 @@ function ProjectRow({
         <QuickAction action={actions.setActive} fields={{ id: project.id, active: project.active ? "0" : "1" }} label={project.active ? "Switch off" : "Switch on"} />
         {project.entries === 0 && <QuickAction action={actions.remove} fields={{ id: project.id }} label="Delete" tone="danger" confirm={`Delete the empty project "${project.name}"?`} />}
       </div>
+      <Drawer open={paying} onClose={() => setPaying(false)} title={`Payments for ${project.name}`}>
+        {paying && due && <ProjectPayments projectId={project.id} payments={due} today={payments.today} countries={payments.countries} add={actions.pay} setStatus={actions.payStatus} />}
+      </Drawer>
       <Drawer open={partners} onClose={closePartners} title={`Partners on ${project.name}`} description="Who shares in this project's income, and how much each gets.">
         {partners && <PartnersForm project={project} choices={choices} action={actions.savePartners} onSaved={closePartners} />}
       </Drawer>
@@ -352,7 +365,9 @@ export function ProjectsManager({
   base,
   actions,
   extras,
+  payments,
 }: {
+  payments: Payments;
   projects: ProjectItem[];
   people: PersonItem[];
   choices: PartnerChoice[];
@@ -372,7 +387,7 @@ export function ProjectsManager({
           </h2>
           <ul className="divide-y divide-line">
             {items.map((p) => (
-              <ProjectRow key={p.id} project={p} people={people} choices={choices} streams={streams} base={base} actions={actions} extras={extras} />
+              <ProjectRow key={p.id} project={p} people={people} choices={choices} streams={streams} base={base} actions={actions} extras={extras} payments={payments} />
             ))}
           </ul>
         </section>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ProjectActiveButton, ProjectForm, ProjectInfoForm, ProjectKindForm, ProjectTeamForm, SavedOptionsManager } from "@/components/partner/PartnerForms";
+import { ProjectPayments } from "@/components/partner/ProjectPayments";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -8,13 +9,14 @@ import { requirePerm } from "@/lib/auth/session";
 import { myEmployees } from "@/lib/dal/partner-employees";
 import { myProjects, type MyProject } from "@/lib/dal/partner-projects";
 import { fmtDate } from "@/lib/format";
+import { paymentChoices } from "@/lib/dal/project-payment";
 import { myAllOptions } from "@/lib/dal/project-info";
 import { myFormChoices } from "@/lib/dal/partner-writes";
 import { companyToday } from "@/lib/dal/payments";
 import { listNiches } from "@/lib/dal/niches";
 import { formatMoney, minorToInput } from "@/lib/money";
 import { PROJECT_STATUSES, PROJECT_STATUS_LABEL, PROJECT_STATUS_TONE } from "@/lib/project-info";
-import { removeSavedOption, saveProject, saveProjectInfo, saveProjectKind, saveProjectTeam, setProjectActive } from "../actions";
+import { recordPayment, removeSavedOption, saveProject, setPaymentStatus, saveProjectInfo, saveProjectKind, saveProjectTeam, setProjectActive } from "../actions";
 
 export const metadata = { title: "My projects" };
 
@@ -42,6 +44,7 @@ export default async function MyProjectsPage(props: { searchParams?: Promise<{ s
   const counts = { all: all.length, ongoing: 0, completed: 0, handed_over: 0 } as Record<string, number>;
   for (const p of all) counts[p.status] = (counts[p.status] ?? 0) + 1;
   const rows = filter === "all" ? all : all.filter((p) => p.status === filter);
+  const payments = await paymentChoices(actor, rows.map((p) => p.id));
   const tab = (key: string, label: string) => (
     <Link key={key} href={`/my-dashboard/projects?status=${key}`} className={`rounded-full border px-3 py-1 text-sm ${filter === key ? "border-accent bg-accent/10 text-ink" : "border-line text-muted hover:text-ink"}`}>
       {label} ({counts[key] ?? 0})
@@ -70,7 +73,7 @@ export default async function MyProjectsPage(props: { searchParams?: Promise<{ s
           ) : (
             <ul className="flex flex-col">
               {rows.map((p) => {
-                const left = p.priceBaseMinor !== null ? Math.max(p.priceBaseMinor - p.receivedBaseMinor, 0) : null;
+                const due = payments.due[p.id];
                 return (
                   <li key={p.id} className="border-b border-line/70 px-5 py-4 last:border-b-0">
                     <details>
@@ -85,6 +88,7 @@ export default async function MyProjectsPage(props: { searchParams?: Promise<{ s
                       </summary>
                       <div className="mt-4 flex flex-col gap-5">
                         <ProjectMoneyLine p={p} base={c.baseCurrency} />
+                        {due && <ProjectPayments projectId={p.id} payments={due} today={payments.today} countries={payments.countries} add={recordPayment} setStatus={setPaymentStatus} />}
                         {p.websiteUrl && (
                           <a href={p.websiteUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-accent-text hover:underline">{p.websiteUrl}</a>
                         )}

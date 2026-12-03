@@ -9,6 +9,7 @@ import * as emp from "@/lib/dal/partner-employees";
 import * as pay from "@/lib/dal/employee-pay";
 import * as shiftDal from "@/lib/dal/shifts";
 import * as pp from "@/lib/dal/partner-projects";
+import { recordProjectPayment, setProjectPaymentStatus } from "@/lib/dal/project-payment";
 import * as ded from "@/lib/dal/income-deductions";
 import { deductionItemsFromForm } from "@/lib/deduction-form";
 import { payInputFromForm } from "@/lib/pay-form";
@@ -468,4 +469,33 @@ export async function clearDisplayCurrency(_prev: PartnerState, _fd: FormData): 
   if (!g.actor) return { error: g.error };
   (await cookies()).set(DISPLAY_COOKIE, "XXX:1", { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true, secure: process.env.NODE_ENV === "production" });
   return done("Back to the base currency.");
+}
+
+/** "Payment received" on a project: a paid income entry. The server checks the project, country and amount again. */
+export async function recordPayment(_prev: PartnerState, fd: FormData): Promise<PartnerState> {
+  const g = await actorWithPerm("stream_partner", "create");
+  if (!g.actor) return { error: g.error };
+  const id = uuid.safeParse(fd.get("id"));
+  if (!id.success) return { error: "That no longer exists." };
+  try {
+    await recordProjectPayment(g.actor, id.data, { amount: str(fd, "amount"), date: str(fd, "date"), countryCode: str(fd, "countryCode"), status: str(fd, "status") });
+    return done(str(fd, "status") === "pending" ? "Saved as due." : "Saved as paid.");
+  } catch (e) {
+    return { error: errorMessage(e) };
+  }
+}
+
+/** Switch one project payment between paid and due. */
+export async function setPaymentStatus(_prev: PartnerState, fd: FormData): Promise<PartnerState> {
+  const g = await actorWithPerm("stream_partner", "edit");
+  if (!g.actor) return { error: g.error };
+  const id = uuid.safeParse(fd.get("id"));
+  const entry = uuid.safeParse(fd.get("entryId"));
+  if (!id.success || !entry.success) return { error: "That no longer exists." };
+  try {
+    await setProjectPaymentStatus(g.actor, id.data, entry.data, str(fd, "paid") === "1");
+    return done("Payment updated.");
+  } catch (e) {
+    return { error: errorMessage(e) };
+  }
 }
