@@ -7,6 +7,7 @@ import type { Actor } from "@/lib/dal/guard";
 import * as lists from "@/lib/dal/lists";
 import { updateCompanyTimezone } from "@/lib/dal/settings";
 import * as nicheDal from "@/lib/dal/niches";
+import { setCompanyRate } from "@/lib/dal/exchange-rates";
 import { setShiftFlagHours } from "@/lib/dal/shifts";
 
 /**
@@ -137,6 +138,19 @@ export async function saveTimezone(_prev: ListState, fd: FormData): Promise<List
     await updateCompanyTimezone(g.actor, str(fd, "timezone"));
     revalidatePath("/", "layout");
     return { ok: "Time zone saved. Dates, the marketing heatmap and the calendar now use it." };
+  } catch (e) {
+    return { error: errorMessage(e) };
+  }
+}
+
+/** What one unit of a currency is worth in the base currency, used to convert project prices. */
+export async function saveExchangeRate(_prev: ListState, fd: FormData): Promise<ListState> {
+  const g = await guard();
+  if (!g.actor) return { error: g.error };
+  try {
+    await setCompanyRate(g.actor, str(fd, "currency"), str(fd, "rate"));
+    revalidatePath("/my-dashboard", "layout");
+    return done("Rate saved.");
   } catch (e) {
     return { error: errorMessage(e) };
   }

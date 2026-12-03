@@ -22,6 +22,12 @@
   --warning: #f2b84b;
   --warning-soft: rgba(242, 184, 75, 0.1);
   --success-soft: rgba(74, 222, 154, 0.1);
+  --info: #4f9cff;
+  --info-soft: rgba(79, 156, 255, 0.12);
+  --orange: #ff8a3d;
+  --orange-soft: rgba(255, 138, 61, 0.12);
+  --purple: #b085f5;
+  --purple-soft: rgba(176, 133, 245, 0.12);
   --card-top: #171a22;
   --card-bottom: #12141b;
   --glass-border: rgba(255, 255, 255, 0.07);
@@ -52,6 +58,12 @@
   --warning: #9a5b07;
   --warning-soft: rgba(154, 91, 7, 0.08);
   --success-soft: rgba(23, 128, 79, 0.08);
+  --info: #1f5fbf;
+  --info-soft: rgba(31, 95, 191, 0.08);
+  --orange: #b45309;
+  --orange-soft: rgba(180, 83, 9, 0.08);
+  --purple: #6d3fc0;
+  --purple-soft: rgba(109, 63, 192, 0.08);
   --card-top: #ffffff;
   --card-bottom: #ffffff;
   --glass-border: rgba(21, 23, 29, 0.08);
@@ -79,6 +91,12 @@
   --color-accent-line: var(--accent-line);
   --color-on-accent: var(--on-accent);
   --color-success: var(--success);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-orange: var(--orange);
+  --color-orange-soft: var(--orange-soft);
+  --color-purple: var(--purple);
+  --color-purple-soft: var(--purple-soft);
   --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);

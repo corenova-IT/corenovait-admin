@@ -13,6 +13,8 @@ let inc: typeof import("@/lib/dal/partner-income");
 let pw: typeof import("@/lib/dal/partner-writes");
 let assign: typeof import("@/lib/dal/assignments");
 let own: typeof import("@/lib/dal/projects");
+let fx: typeof import("@/lib/dal/exchange-rates");
+let cal: typeof import("@/lib/dal/partner-calendar");
 let ids: Record<"owner" | "a" | "b" | "staff", string>;
 let S: Record<"upwork" | "fiverr", number>;
 
@@ -28,6 +30,8 @@ beforeAll(async () => {
   pw = await import("@/lib/dal/partner-writes");
   assign = await import("@/lib/dal/assignments");
   own = await import("@/lib/dal/projects");
+  fx = await import("@/lib/dal/exchange-rates");
+  cal = await import("@/lib/dal/partner-calendar");
   ids = {
     owner: (await createPerson(t, { email: "owner@example.test", preset: "admin", totp: true })).id,
     a: (await createPerson(t, { email: "a@example.test", preset: "stream_partner" })).id,
@@ -38,6 +42,7 @@ beforeAll(async () => {
   const rows = await t.db.select().from(t.schema.streams);
   S = { upwork: rows.find((r) => r.name === "Upwork")!.id, fiverr: rows.find((r) => r.name === "Fiverr")!.id };
   const owner = await as(ids.owner);
+  await fx.setCompanyRate(owner, "USD", "1.5");
   await assign.setAssignments(owner, { userId: ids.a, streamIds: [S.upwork], countryCodes: ["GB"] });
   await assign.setAssignments(owner, { userId: ids.b, streamIds: [S.fiverr], countryCodes: ["AU"] });
 });
@@ -52,7 +57,6 @@ const full = (over: Record<string, unknown> = {}) => ({
   status: "ongoing",
   price: "2400",
   priceCurrency: "USD",
-  priceFxRate: "1.5",
   streamLabel: "Upwork team",
   kindLabel: "Shopify theme",
   ...over,
@@ -68,14 +72,36 @@ describe("project details", () => {
     expect(mine).toMatchObject({ clientName: "Acme Ltd", priceMinor: 240_000, priceCurrency: "USD", priceBaseMinor: 360_000, receivedBaseMinor: 0 });
   });
 
-  it("refuse a bad website, a bad status, and a price in another currency with no real rate", async () => {
+  it("refuse a bad website, a bad status, a bad price, fees above the price and impossible dates", async () => {
     const a = await as(ids.a);
     expect(await msg(pp.createMyProject(a, full({ name: "x1", websiteUrl: "javascript:alert(1)" })))).toMatch(/http/);
     expect(await msg(pp.createMyProject(a, full({ name: "x2", websiteUrl: "not a link" })))).toMatch(/website/i);
     expect(await msg(pp.createMyProject(a, full({ name: "x3", status: "done" })))).toMatch(/Ongoing/);
-    expect(await msg(pp.createMyProject(a, full({ name: "x4", priceFxRate: "1" })))).toMatch(/exchange rate/);
-    expect(await msg(pp.createMyProject(a, full({ name: "x5", priceFxRate: "" })))).toMatch(/exchange rate/);
     expect(await msg(pp.createMyProject(a, full({ name: "x6", price: "-5" })))).toBeTruthy();
+    expect(await msg(pp.createMyProject(a, full({ name: "x7", feePlatform: "2000", feeOther: "500" })))).toMatch(/more than the price/);
+    expect(await msg(pp.createMyProject(a, full({ name: "x8", price: "", feeVat: "5" })))).toMatch(/price/);
+    expect(await msg(pp.createMyProject(a, full({ name: "x9", receivedOn: "2026-02-30" })))).toMatch(/real date/);
+    expect(await msg(pp.createMyProject(a, full({ name: "x10", receivedOn: "2026-05-10", dueOn: "2026-05-01" })))).toMatch(/before/);
+  });
+
+  it("keep the dates and the taxes and fees, and show the delivery date on the partner's calendar", async () => {
+    const a = await as(ids.a);
+    const today = todayIn("Australia/Sydney");
+    const id = await pp.createMyProject(a, full({ name: "Dated", receivedOn: today, dueOn: today, feePlatform: "240", feeWithdrawal: "10.50" }));
+    expect(await row(id)).toMatchObject({ receivedOn: today, dueOn: today, feePlatformMinor: 24_000, feeWithdrawalMinor: 1_050, feeVatMinor: null, priceFxRateToBase: null });
+    const items = (await cal.myCalendar(a, today, today)).items;
+    expect(items.find((i) => i.key === `delivery-${id}`)).toMatchObject({ kind: "deadline", title: "Deliver: Dated" });
+    expect((await cal.myCalendar(await as(ids.b), today, today)).items.some((i) => i.key === `delivery-${id}`)).toBe(false);
+  });
+
+  it("convert with the company rate only, which only an admin can set", async () => {
+    const a = await as(ids.a);
+    const id = await pp.createMyProject(a, full({ name: "No rate yet", priceCurrency: "PKR" }));
+    expect((await pp.myProjects(a)).find((p) => p.id === id)).toMatchObject({ priceBaseMinor: null, priceFx: null });
+    await expect(fx.setCompanyRate(a, "PKR", "0.0054")).rejects.toThrow();
+    expect(await msg(fx.setCompanyRate(await as(ids.owner), "PKR", "0"))).toBeTruthy();
+    await fx.setCompanyRate(await as(ids.owner), "PKR", "0.0054");
+    expect((await pp.myProjects(a)).find((p) => p.id === id)).toMatchObject({ priceBaseMinor: 1296, priceFx: "0.0054" });
   });
 
   it("take only a stream and a name to start with, and can be filled in later", async () => {
@@ -166,7 +192,7 @@ describe("exchange rates typed before", () => {
     await pw.createMyExpense(a, { expenseDate: todayIn("Australia/Sydney"), category: "Software", vendor: "V", description: "d", amount: "24000", currency: "PKR", fxRate: "0.0054", streamId: S.upwork, countryCode: "GB" });
     const c = await pw.myFormChoices(a);
     expect(c.rates?.PKR).toBe("0.0054");
-    expect(c.rates?.USD).toBe("1.5");
+    expect(c.rates?.USD).toBeUndefined(); // project prices no longer teach rates
     expect(c.rates?.AUD).toBeUndefined();
     const other = await pw.myFormChoices(await as(ids.b));
     expect(other.rates?.PKR).toBeUndefined();
@@ -176,9 +202,8 @@ describe("exchange rates typed before", () => {
 describe("the Owner's projects carry the same details", () => {
   it("are created and edited by the Owner with the same checks, and logged", async () => {
     const owner = await as(ids.owner);
-    const id = await own.createProject(owner, { streamId: S.fiverr, name: "Owner job", clientName: "Big Co", websiteUrl: "https://big.example.com", status: "completed", price: "5000", priceCurrency: "GBP", priceFxRate: "1.9", workNotes: "Rebuilt the checkout.", kindLabel: "Checkout", leadName: "Dana" });
+    const id = await own.createProject(owner, { streamId: S.fiverr, name: "Owner job", clientName: "Big Co", websiteUrl: "https://big.example.com", status: "completed", price: "5000", priceCurrency: "GBP", workNotes: "Rebuilt the checkout.", kindLabel: "Checkout", leadName: "Dana" });
     expect(await row(id)).toMatchObject({ clientName: "Big Co", status: "completed", priceMinor: 500_000, priceCurrency: "GBP", leadName: "Dana", kindLabel: "Checkout" });
-    expect(await msg(own.createProject(owner, { streamId: S.fiverr, name: "Bad price", price: "10", priceCurrency: "GBP", priceFxRate: "1" }))).toMatch(/exchange rate/);
     await own.setProjectInfo(owner, id, { clientName: "Bigger Co", status: "ongoing", workNotes: "Rebuilt the checkout and the cart." });
     expect(await row(id)).toMatchObject({ clientName: "Bigger Co", status: "ongoing", priceMinor: null });
     const log = (await t.db.select().from(t.schema.auditLog).where(eq(t.schema.auditLog.entityId, id))).find((l) => l.action === "update");

@@ -10,6 +10,19 @@ export const OPTION_KINDS = ["stream_label", "kind_label", "client_name", "lead_
 export type OptionKind = (typeof OPTION_KINDS)[number];
 export const OPTION_KIND_LABEL: Record<OptionKind, string> = { stream_label: "Custom streams", kind_label: "Custom kinds of work", client_name: "Clients", lead_name: "People who lead" };
 
+/** The currencies a project price can be in. */
+export const PRICE_CURRENCIES = ["USD", "AUD", "PKR", "GBP"] as const;
+export const PRICE_CURRENCY_LABEL: Record<string, string> = { USD: "USD (US dollar)", AUD: "AUD (Australian dollar)", PKR: "PKR (Pakistani rupee)", GBP: "GBP (British pound)" };
+
+/** Taxes and fees on a project price, in the price currency. */
+export const PROJECT_FEES = [
+  { key: "feePlatform", column: "feePlatformMinor", label: "Platform fee" },
+  { key: "feeWithdrawal", column: "feeWithdrawalMinor", label: "Withdrawal tax" },
+  { key: "feeVat", column: "feeVatMinor", label: "VAT or transfer charge" },
+  { key: "feeOther", column: "feeOtherMinor", label: "Other fee" },
+] as const;
+export type ProjectFeeKey = (typeof PROJECT_FEES)[number]["key"];
+
 export type SavedOption = { id: string; value: string };
 
 /** The form fields every project form shares. All strings, exactly as typed. */
@@ -20,7 +33,12 @@ export type ProjectInfoInput = {
   status?: string;
   price?: string;
   priceCurrency?: string;
-  priceFxRate?: string;
+  receivedOn?: string;
+  dueOn?: string;
+  feePlatform?: string;
+  feeWithdrawal?: string;
+  feeVat?: string;
+  feeOther?: string;
   streamLabel?: string;
   kindLabel?: string;
   leadName?: string | null;
@@ -35,6 +53,12 @@ export type ProjectInfo = {
   priceMinor: number | null;
   priceCurrency: string | null;
   priceFxRateToBase: string | null;
+  receivedOn: string | null;
+  dueOn: string | null;
+  feePlatformMinor: number | null;
+  feeWithdrawalMinor: number | null;
+  feeVatMinor: number | null;
+  feeOtherMinor: number | null;
   streamLabel: string | null;
   kindLabel: string | null;
   leadName: string | null;

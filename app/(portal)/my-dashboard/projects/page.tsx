@@ -6,12 +6,13 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/States";
 import { requirePerm } from "@/lib/auth/session";
 import { myEmployees } from "@/lib/dal/partner-employees";
-import { myProjects } from "@/lib/dal/partner-projects";
+import { myProjects, type MyProject } from "@/lib/dal/partner-projects";
+import { fmtDate } from "@/lib/format";
 import { myAllOptions } from "@/lib/dal/project-info";
 import { myFormChoices } from "@/lib/dal/partner-writes";
 import { companyToday } from "@/lib/dal/payments";
 import { listNiches } from "@/lib/dal/niches";
-import { formatMoney, minorToInput, rateToInput } from "@/lib/money";
+import { formatMoney, minorToInput } from "@/lib/money";
 import { PROJECT_STATUSES, PROJECT_STATUS_LABEL, PROJECT_STATUS_TONE } from "@/lib/project-info";
 import { removeSavedOption, saveProject, saveProjectInfo, saveProjectKind, saveProjectTeam, setProjectActive } from "../actions";
 
@@ -83,13 +84,7 @@ export default async function MyProjectsPage(props: { searchParams?: Promise<{ s
                         {p.priceMinor !== null && p.priceCurrency && <span className="text-ink">{formatMoney(p.priceMinor, p.priceCurrency)}</span>}
                       </summary>
                       <div className="mt-4 flex flex-col gap-5">
-                        {(p.priceMinor !== null || p.receivedBaseMinor > 0) && (
-                          <div className="grid gap-3 sm:grid-cols-3">
-                            <div><div className="text-sm text-muted">Price</div><div className="text-ink">{p.priceMinor !== null && p.priceCurrency ? `${formatMoney(p.priceMinor, p.priceCurrency)}${p.priceCurrency !== c.baseCurrency && p.priceBaseMinor !== null ? ` (${formatMoney(p.priceBaseMinor, c.baseCurrency)})` : ""}` : "Not set"}</div></div>
-                            <div><div className="text-sm text-muted">Received so far</div><div className="text-ink">{formatMoney(p.receivedBaseMinor, c.baseCurrency)}</div></div>
-                            <div><div className="text-sm text-muted">Still to receive</div><div className="text-ink">{left === null ? "Set a price to see this" : formatMoney(left, c.baseCurrency)}</div></div>
-                          </div>
-                        )}
+                        <ProjectMoneyLine p={p} base={c.baseCurrency} />
                         {p.websiteUrl && (
                           <a href={p.websiteUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-accent-text hover:underline">{p.websiteUrl}</a>
                         )}
@@ -98,7 +93,7 @@ export default async function MyProjectsPage(props: { searchParams?: Promise<{ s
                           c={c}
                           options={options}
                           action={saveProjectInfo}
-                          project={{ id: p.id, clientName: p.clientName, websiteUrl: p.websiteUrl, workNotes: p.workNotes, status: p.status, price: p.priceMinor !== null ? minorToInput(p.priceMinor) : "", priceCurrency: p.priceCurrency, priceFxRate: p.priceFx ? rateToInput(p.priceFx) : null, streamLabel: p.streamLabel, kindLabel: p.kindLabel }}
+                          project={{ id: p.id, clientName: p.clientName, websiteUrl: p.websiteUrl, workNotes: p.workNotes, status: p.status, price: p.priceMinor !== null ? minorToInput(p.priceMinor) : "", priceCurrency: p.priceCurrency, receivedOn: p.receivedOn, dueOn: p.dueOn, feePlatform: fee(p.feePlatformMinor), feeWithdrawal: fee(p.feeWithdrawalMinor), feeVat: fee(p.feeVatMinor), feeOther: fee(p.feeOtherMinor), streamLabel: p.streamLabel, kindLabel: p.kindLabel }}
                         />
                         <ProjectForm c={c} action={saveProject} idPrefix={`proj-${p.id}`} row={{ id: p.id, name: p.name }} />
                         <ProjectKindForm project={{ id: p.id, nicheId: p.nicheId, subNicheId: p.subNicheId, leadId: p.leadId, leadName: p.leadName && !p.leadId ? p.leadName : null }} niches={niches} leads={leads} saved={options.lead_name} action={saveProjectKind} />
@@ -120,5 +115,42 @@ export default async function MyProjectsPage(props: { searchParams?: Promise<{ s
         </Card>
       </div>
     </>
+  );
+}
+
+const fee = (v: number | null) => (v !== null ? minorToInput(v) : "");
+
+/**
+ * Price, taxes and fees, what has been received and what is still to come, all in the project's own currency. Payments
+ * are stored in the base currency, so they are turned back using the company rate an admin keeps; without one, the
+ * received figure is shown in the base currency.
+ */
+function ProjectMoneyLine({ p, base }: { p: MyProject; base: string }) {
+  const dates = [p.receivedOn && `Got it ${fmtDate(p.receivedOn)}`, p.dueOn && `Deliver by ${fmtDate(p.dueOn)}`].filter(Boolean).join(" · ");
+  const fees = (p.feePlatformMinor ?? 0) + (p.feeWithdrawalMinor ?? 0) + (p.feeVatMinor ?? 0) + (p.feeOtherMinor ?? 0);
+  const rate = p.priceFx ? Number(p.priceFx) : null;
+  const cur = p.priceCurrency;
+  const received = cur && rate ? formatMoney(Math.round(p.receivedBaseMinor / rate), cur) : formatMoney(p.receivedBaseMinor, base);
+  const left = p.priceMinor !== null && cur && rate ? formatMoney(Math.max(p.priceMinor - Math.round(p.receivedBaseMinor / rate), 0), cur) : null;
+  const money = p.priceMinor !== null || p.receivedBaseMinor > 0;
+  if (!money && !dates) return null;
+  const cell = (label: string, value: string) => (
+    <div>
+      <div className="text-sm text-muted">{label}</div>
+      <div className="text-ink">{value}</div>
+    </div>
+  );
+  return (
+    <div className="flex flex-col gap-2">
+      {dates && <p className="text-sm text-ink-2">{dates}</p>}
+      {money && (
+        <div className="grid gap-3 sm:grid-cols-4">
+          {cell("Price", p.priceMinor !== null && cur ? formatMoney(p.priceMinor, cur) : "Not set")}
+          {cell("After taxes and fees", p.priceMinor !== null && cur ? formatMoney(p.priceMinor - fees, cur) : "Not set")}
+          {cell("Received so far", received)}
+          {cell("Still to receive", left ?? (p.priceMinor === null ? "Set a price to see this" : "Waiting for an admin to set the rate"))}
+        </div>
+      )}
+    </div>
   );
 }

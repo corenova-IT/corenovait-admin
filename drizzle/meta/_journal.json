@@ -134,6 +134,13 @@
       "when": 1796212845792,
       "tag": "0018_project_info",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "5",
+      "when": 1796287751249,
+      "tag": "0019_project_dates_rates",
+      "breakpoints": true
     }
   ]
 }

@@ -9,7 +9,7 @@ import { Drawer } from "@/components/ui/Dialog";
 import { Field, Input, Select } from "@/components/ui/Field";
 import { useKeepValues } from "@/components/ui/useKeepValues";
 import { ProjectInfoFields, type OptionLists, type ProjectInfoRow } from "@/components/partner/PartnerForms";
-import { formatMoney, minorToInput, rateToInput } from "@/lib/money";
+import { formatMoney, minorToInput } from "@/lib/money";
 import { PROJECT_STATUS_LABEL, type ProjectStatus } from "@/lib/project-info";
 
 type State = { ok?: string; error?: string };
@@ -33,6 +33,12 @@ export type ProjectItem = {
   priceMinor: number | null;
   priceCurrency: string | null;
   priceFxRateToBase: string | null;
+  receivedOn: string | null;
+  dueOn: string | null;
+  feePlatformMinor: number | null;
+  feeWithdrawalMinor: number | null;
+  feeVatMinor: number | null;
+  feeOtherMinor: number | null;
   streamLabel: string | null;
   kindLabel: string | null;
   leadName: string | null;
@@ -97,7 +103,12 @@ function toInfoRow(p: ProjectItem): ProjectInfoRow {
     status: p.status,
     price: p.priceMinor !== null ? minorToInput(p.priceMinor) : "",
     priceCurrency: p.priceCurrency,
-    priceFxRate: p.priceFxRateToBase ? rateToInput(p.priceFxRateToBase) : null,
+    receivedOn: p.receivedOn,
+    dueOn: p.dueOn,
+    feePlatform: p.feePlatformMinor !== null ? minorToInput(p.feePlatformMinor) : "",
+    feeWithdrawal: p.feeWithdrawalMinor !== null ? minorToInput(p.feeWithdrawalMinor) : "",
+    feeVat: p.feeVatMinor !== null ? minorToInput(p.feeVatMinor) : "",
+    feeOther: p.feeOtherMinor !== null ? minorToInput(p.feeOtherMinor) : "",
     streamLabel: p.streamLabel,
     kindLabel: p.kindLabel,
     leadName: p.leadName,

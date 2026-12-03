@@ -63,7 +63,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     defaultStart: `${today}T09:00`,
     defaultEnd: `${today}T10:00`,
   };
-  const kinds: CalendarKind[] = ["meeting", "deadline", "task", "payment", "other"];
+  const kinds: CalendarKind[] = ["meeting", "deadline", "task", "payment", "paid", "other"];
 
   return (
     <>

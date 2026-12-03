@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Field, FormMessage, Input, Select, Textarea } from "@/components/ui/Field";
 import { CHANNELS, CHANNEL_LABEL, OUTCOMES, OUTCOME_LABEL } from "@/lib/marketing";
 import { MoneyFields } from "@/components/partner/MoneyFields";
-import { PROJECT_STATUSES, PROJECT_STATUS_LABEL, type OptionKind, type SavedOption } from "@/lib/project-info";
+import { PRICE_CURRENCIES, PRICE_CURRENCY_LABEL, PROJECT_FEES, PROJECT_STATUSES, PROJECT_STATUS_LABEL, type OptionKind, type SavedOption } from "@/lib/project-info";
 
 /** The three forms a partner uses: expenses, subscriptions and tasks. The server checks everything again. */
 export type PartnerState = { ok?: string; error?: string };
@@ -323,15 +323,30 @@ export function ProjectInfoFields({ id, c, options, info, withLead }: { id: stri
       <Field label="Client website" htmlFor={`${id}-site`} hint="For example https://example.com">
         <Input id={`${id}-site`} name="websiteUrl" inputMode="url" maxLength={300} defaultValue={info?.websiteUrl ?? ""} />
       </Field>
-      <MoneyFields
-        p={`${id}-price`}
-        base={c.baseCurrency}
-        rates={c.rates}
-        names={{ amount: "price", currency: "priceCurrency", rate: "priceFxRate" }}
-        labels={{ amount: "Project price", currency: "Price currency" }}
-        required={false}
-        defaults={{ amount: info?.price, currency: info?.priceCurrency, rate: info?.priceFxRate }}
-      />
+      <Field label="Project price" htmlFor={`${id}-price`}>
+        <Input id={`${id}-price`} name="price" inputMode="decimal" defaultValue={info?.price ?? ""} />
+      </Field>
+      <Field label="Currency" htmlFor={`${id}-price-cur`}>
+        <Select id={`${id}-price-cur`} name="priceCurrency" defaultValue={info?.priceCurrency ?? "USD"}>
+          {[...new Set<string>([...PRICE_CURRENCIES, ...(info?.priceCurrency ? [info.priceCurrency] : [])])].map((k) => (
+            <option key={k} value={k}>{PRICE_CURRENCY_LABEL[k] ?? k}</option>
+          ))}
+        </Select>
+      </Field>
+      <fieldset className="grid basis-full gap-3 rounded-[14px] border border-line p-3 sm:col-span-2 sm:grid-cols-4">
+        <legend className="px-1 text-sm text-ink">Taxes and fees on this price (optional, same currency)</legend>
+        {PROJECT_FEES.map((f) => (
+          <Field key={f.key} label={f.label} htmlFor={`${id}-${f.key}`}>
+            <Input id={`${id}-${f.key}`} name={f.key} inputMode="decimal" defaultValue={info?.[f.key] ?? ""} />
+          </Field>
+        ))}
+      </fieldset>
+      <Field label="Date we got it" htmlFor={`${id}-got`}>
+        <Input id={`${id}-got`} name="receivedOn" type="date" defaultValue={info?.receivedOn ?? ""} />
+      </Field>
+      <Field label="Deliver by" htmlFor={`${id}-due`} hint="Shows as a deadline on your calendar while the project is ongoing.">
+        <Input id={`${id}-due`} name="dueOn" type="date" defaultValue={info?.dueOn ?? ""} />
+      </Field>
       <Field label="Status" htmlFor={`${id}-status`}>
         <Select id={`${id}-status`} name="status" defaultValue={info?.status ?? "ongoing"}>
           {PROJECT_STATUSES.map((k) => (
@@ -349,7 +364,7 @@ export function ProjectInfoFields({ id, c, options, info, withLead }: { id: stri
   );
 }
 
-export type ProjectInfoRow = { leadName?: string | null; clientName: string | null; websiteUrl: string | null; workNotes: string | null; status: string; price: string; priceCurrency: string | null; priceFxRate: string | null; streamLabel: string | null; kindLabel: string | null };
+export type ProjectInfoRow = { leadName?: string | null; clientName: string | null; websiteUrl: string | null; workNotes: string | null; status: string; price: string; priceCurrency: string | null; receivedOn?: string | null; dueOn?: string | null; feePlatform?: string; feeWithdrawal?: string; feeVat?: string; feeOther?: string; streamLabel: string | null; kindLabel: string | null };
 
 /** Add a project with all its details, or rename one. */
 export function ProjectForm({ c, row, action, idPrefix, niches, leads, options }: { c: Choices; row?: { id: string; name: string }; action: PartnerAction; idPrefix: string; niches?: NicheChoice[]; leads?: LeadChoice[]; options?: OptionLists }) {

@@ -1,9 +1,9 @@
 import "server-only";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { getDb, schema, type Tx } from "@/lib/db";
-import { OPTION_KINDS, PROJECT_STATUSES, type OptionKind, type ProjectInfoInput, type ProjectStatus, type SavedOption } from "@/lib/project-info";
-import { parseMoneyToMinor, parseRate } from "@/lib/money";
-import { rateToDecimal, toSafeNumber } from "./internal";
+import { OPTION_KINDS, PROJECT_FEES, PROJECT_STATUSES, type OptionKind, type ProjectInfoInput, type ProjectStatus, type SavedOption } from "@/lib/project-info";
+import { parseMoneyToMinor } from "@/lib/money";
+import { toSafeNumber } from "./internal";
 import { actorRef, writeAudit } from "./audit";
 import { RuleError, type Actor } from "./guard";
 
@@ -46,6 +46,12 @@ export type InfoValues = {
   priceMinor: number | null;
   priceCurrency: string | null;
   priceFxRateToBase: string | null;
+  receivedOn: string | null;
+  dueOn: string | null;
+  feePlatformMinor: number | null;
+  feeWithdrawalMinor: number | null;
+  feeVatMinor: number | null;
+  feeOtherMinor: number | null;
   streamLabel: string | null;
   kindLabel: string | null;
   leadName: string | null;
@@ -60,26 +66,46 @@ export async function infoValues(tx: Tx | ReturnType<typeof getDb>, input: Proje
 
   let priceMinor: number | null = null;
   let priceCurrency: string | null = null;
-  let priceFxRateToBase: string | null = null;
+  const base = (await tx.select({ c: settings.baseCurrency }).from(settings).where(eq(settings.id, 1)))[0]?.c ?? "AUD";
+  const money = (text: string, what: string) => {
+    try {
+      return toSafeNumber(parseMoneyToMinor(text));
+    } catch (e) {
+      throw new RuleError(e instanceof Error ? `${what}: ${e.message}` : `Check ${what.toLowerCase()}.`);
+    }
+  };
   const priceText = (input.price ?? "").trim();
   if (priceText) {
-    const base = (await tx.select({ c: settings.baseCurrency }).from(settings).where(eq(settings.id, 1)))[0]?.c ?? "AUD";
-    const currency = (input.priceCurrency || base).trim().toUpperCase();
-    if (!/^[A-Z]{3}$/.test(currency)) throw new RuleError("Use a 3-letter currency code like AUD, USD or GBP.");
-    const rateText = (input.priceFxRate ?? "").trim();
-    // the mistake that makes money wrong: a different currency left at a rate of 1
-    if (currency !== base && (!rateText || Number(rateText) === 1)) throw new RuleError(`Enter the exchange rate from ${currency} to ${base} for the price.`);
-    let minor: number;
-    try {
-      minor = toSafeNumber(parseMoneyToMinor(priceText));
-      priceFxRateToBase = rateToDecimal(parseRate(rateText || "1"));
-    } catch (e) {
-      throw new RuleError(e instanceof Error ? e.message : "Check the price and the rate.");
-    }
-    priceMinor = minor;
-    if (minor <= 0) throw new RuleError("Enter a price above zero, or leave it empty.");
-    priceCurrency = currency;
+    // No rate is typed here: totals use the company rate an admin keeps in Settings.
+    priceCurrency = (input.priceCurrency || base).trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(priceCurrency)) throw new RuleError("Choose the currency of the price.");
+    priceMinor = money(priceText, "The price");
+    if (priceMinor <= 0) throw new RuleError("Enter a price above zero, or leave it empty.");
   }
+
+  const fees = { feePlatformMinor: null, feeWithdrawalMinor: null, feeVatMinor: null, feeOtherMinor: null } as Pick<InfoValues, "feePlatformMinor" | "feeWithdrawalMinor" | "feeVatMinor" | "feeOtherMinor">;
+  let feeTotal = 0;
+  for (const f of PROJECT_FEES) {
+    const text = (input[f.key] ?? "").trim();
+    if (!text) continue;
+    const minor = money(text, f.label);
+    if (minor < 0) throw new RuleError(`${f.label} can't be below zero.`);
+    fees[f.column] = minor || null;
+    feeTotal += minor;
+  }
+  if (feeTotal > 0 && priceMinor === null) throw new RuleError("Enter the project price before its taxes and fees.");
+  if (priceMinor !== null && feeTotal > priceMinor) throw new RuleError("Taxes and fees can't be more than the price.");
+
+  const day = (v: string | undefined, what: string) => {
+    const t = (v ?? "").trim();
+    if (!t) return null;
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(t) ? new Date(`${t}T00:00:00Z`) : null;
+    if (!d || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== t || t < "2000-01-01" || t > "2100-12-31") throw new RuleError(`Enter a real date for ${what}.`);
+    return t;
+  };
+  const receivedOn = day(input.receivedOn, "when you got the project");
+  const dueOn = day(input.dueOn, "the delivery date");
+  if (receivedOn && dueOn && dueOn < receivedOn) throw new RuleError("The delivery date can't be before the date you got the project.");
 
   return {
     clientName: clean(input.clientName, 200, "The client name"),
@@ -88,7 +114,10 @@ export async function infoValues(tx: Tx | ReturnType<typeof getDb>, input: Proje
     status,
     priceMinor,
     priceCurrency,
-    priceFxRateToBase,
+    priceFxRateToBase: null,
+    receivedOn,
+    dueOn,
+    ...fees,
     streamLabel: clean(input.streamLabel, 120, "The stream name"),
     kindLabel: clean(input.kindLabel, 120, "The kind of work"),
     leadName: clean(input.leadName, 120, "The lead's name"),

@@ -388,16 +388,15 @@ export async function myFormChoices(actor: Actor) {
   };
 }
 
-/** The last exchange rate this person typed for each currency (expenses, income and project prices), newest wins. */
+/** The last exchange rate this person typed for each currency (expenses and income), newest wins. */
 export async function lastRates(actor: Actor, base: string): Promise<Record<string, string>> {
   const db = getDb();
-  const [e, i, p] = await Promise.all([
+  const [e, i] = await Promise.all([
     db.select({ c: schema.expenses.currency, r: schema.expenses.fxRateToBase, at: schema.expenses.createdAt }).from(schema.expenses).where(eq(schema.expenses.createdBy, actor.userId)).orderBy(desc(schema.expenses.createdAt)).limit(60),
     db.select({ c: schema.incomeEntries.currency, r: schema.incomeEntries.fxRateToBase, at: schema.incomeEntries.createdAt }).from(schema.incomeEntries).where(eq(schema.incomeEntries.createdBy, actor.userId)).orderBy(desc(schema.incomeEntries.createdAt)).limit(60),
-    db.select({ c: projects.priceCurrency, r: projects.priceFxRateToBase, at: projects.createdAt }).from(projects).where(and(eq(projects.createdBy, actor.userId), isNotNull(projects.priceCurrency))).orderBy(desc(projects.createdAt)).limit(60),
   ]);
   const out: Record<string, string> = {};
-  for (const row of [...e, ...i, ...p].sort((a, b) => b.at.getTime() - a.at.getTime())) {
+  for (const row of [...e, ...i].sort((a, b) => b.at.getTime() - a.at.getTime())) {
     if (!row.c || !row.r || row.c === base || out[row.c] || Number(row.r) === 1) continue;
     out[row.c] = String(Number(row.r));
   }

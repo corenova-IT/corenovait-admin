@@ -28,8 +28,8 @@ export const REMINDERS: Array<{ minutes: number | null; label: string }> = [
  * colour is never the only signal): events by their type, plus task deadlines
  * and payment due dates drawn from their own pages.
  */
-export type CalendarKind = "meeting" | "deadline" | "task" | "payment" | "other";
-export const KIND_LABEL: Record<CalendarKind, string> = { meeting: "Meeting", deadline: "Deadline", task: "Task due", payment: "Payment due", other: "Event" };
+export type CalendarKind = "meeting" | "deadline" | "task" | "payment" | "paid" | "other";
+export const KIND_LABEL: Record<CalendarKind, string> = { meeting: "Meeting", deadline: "Deadline", task: "Task due", payment: "Payment due", paid: "Payment done", other: "Event" };
 
 /** Labels are short lower-case tags; this keeps them tidy and unique. */
 export function cleanLabels(input: string | string[] | null | undefined): string[] {
@@ -89,11 +89,12 @@ export function taskHref(query: string, id: string): string {
 
 /** Colour plus a word or time on every chip, so the kind never rests on colour alone. */
 export const KIND_STYLE: Record<CalendarKind, string> = {
-  meeting: "border-l-accent bg-accent-soft",
-  deadline: "border-l-warning bg-warning-soft",
-  task: "border-l-warning bg-warning-soft",
-  payment: "border-l-success bg-success-soft",
+  meeting: "border-l-info bg-info-soft",
+  deadline: "border-l-accent bg-accent-soft",
+  task: "border-l-orange bg-orange-soft",
+  payment: "border-l-purple bg-purple-soft",
+  paid: "border-l-success bg-success-soft",
   other: "border-l-muted bg-surface-2",
 };
 /** Solid swatches for the colour key. */
-export const KIND_SWATCH: Record<CalendarKind, string> = { meeting: "bg-accent", deadline: "bg-warning", task: "bg-warning", payment: "bg-success", other: "bg-muted" };
+export const KIND_SWATCH: Record<CalendarKind, string> = { meeting: "bg-info", deadline: "bg-accent", task: "bg-orange", payment: "bg-purple", paid: "bg-success", other: "bg-muted" };

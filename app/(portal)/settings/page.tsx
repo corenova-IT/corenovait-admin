@@ -7,10 +7,13 @@ import { TimezoneForm } from "@/components/settings/TimezoneForm";
 import { currentShiftFlagHours } from "@/lib/dal/shifts";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { RatesForm } from "@/components/settings/RatesForm";
+import { companyRates } from "@/lib/dal/exchange-rates";
+import { PRICE_CURRENCIES } from "@/lib/project-info";
 import { requirePerm } from "@/lib/auth/session";
 import { settingsLists } from "@/lib/dal/lists";
 import { getCompanySettings, timeZones } from "@/lib/dal/settings";
-import { deleteListItem, saveListItem, saveNicheItem, saveShiftFlagHours, saveTimezone, setListItemActive, setNicheItemActive } from "./actions";
+import { deleteListItem, saveExchangeRate, saveListItem, saveNicheItem, saveShiftFlagHours, saveTimezone, setListItemActive, setNicheItemActive } from "./actions";
 
 export const metadata = { title: "Settings" };
 
@@ -18,6 +21,7 @@ export default async function SettingsPage() {
   const actor = await requirePerm("settings");
   if (!actor.isAdmin) redirect("/no-access?module=settings");
   const [l, company, flagHours, nicheRows] = await Promise.all([settingsLists(actor), getCompanySettings(actor), currentShiftFlagHours(actor), nichesForAdmin(actor)]);
+  const rates = await companyRates();
   const actions = { save: saveListItem, toggle: setListItemActive, remove: deleteListItem };
 
   return (
@@ -29,6 +33,10 @@ export default async function SettingsPage() {
           <div className="max-w-xl">
             <TimezoneForm current={company.timezone} zones={timeZones()} action={saveTimezone} />
           </div>
+        </Card>
+        <Card className="@min-[60rem]:col-span-2">
+          <CardHeader title="Exchange rates" subtitle={`Used to convert project prices into ${company.baseCurrency} for totals. Nobody types a rate on a project. Update these when rates move.`} />
+          <RatesForm base={company.baseCurrency} currencies={[...PRICE_CURRENCIES]} rates={rates} action={saveExchangeRate} />
         </Card>
         <Card className="@min-[60rem]:col-span-2">
           <CardHeader title="Kinds of work" subtitle="Niches and their sub-categories, offered when a partner adds a project. Partners can also add their own sub-category; archive the ones you don't want offered. Projects that already use one keep it." />

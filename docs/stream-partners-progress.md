@@ -450,3 +450,13 @@ Side-by-side currency box on every project in the Revenue overview (My Revenue o
 Partner dashboard graphs. No migration. My dashboard now has, under the stat cards: **Revenue, expenses and profit by month** (12 months), **Revenue by stream** (donut), **Revenue by country** (only for a partner with more than one country), **Top clients** and **Expenses by category**. They use the same chart components and look as the admin Overview, and follow the "Show figures in" currency choice. Data comes from `lib/dal/partner-charts.ts`, built on the scoped row conditions (`myConds`), so a partner's graphs hold only their own streams and countries, paid income, their own costs and employee pay; never another partner, a project the Owner hid, another country of the same stream, or any company-wide figure. Profit is revenue minus taxes and fees, expenses and employee pay, as on the admin Overview. Tests: `tests/dal/partner-charts.test.ts` (4, including a leak check). Typecheck clean. Full suite 642 of 642 passed. Merged to `main` and deployed on request.
 
 Still different from admin in a partner's panel (not built, say if you want them): the All/country switch and date-range pills at the top, a calendar-style "Next meetings" card, and a Marketing summary card on the dashboard itself.
+
+### Run 14 (2026-12-03)
+Requested in chat after live use. **Migration `drizzle/0019_project_dates_rates.sql` is a file only: please review it before this is merged, because the deploy applies it.** It is additive: a new table `exchange_rates`, and `projects.received_on`, `due_on`, `fee_platform_minor`, `fee_withdrawal_minor`, `fee_vat_minor`, `fee_other_minor`.
+- Project form: currency is a list (USD, AUD, PKR, GBP); no rate box. An admin sets one rate per currency in Settings, and project prices are converted with it. Rates typed earlier on projects (for example 800 for USD) are no longer used.
+- Project form: date we got it, deliver-by date, and taxes and fees on the price. The project card shows Price, After taxes and fees, Received and Still to receive in the project's currency.
+- Calendar colours: meeting blue, deadline red, task due orange, payment due purple, payment done green. My calendar also shows delivery dates (ongoing projects) as deadlines, and paid income, paid subscriptions and paid employee pay as payment done.
+- Not changed: expense and income forms still ask for a typed rate. The admin calendar has the new colours but no delivery dates or payment done items.
+- **Action needed after deploy:** set the USD, PKR and GBP rates in Settings, otherwise project prices in those currencies show no conversion.
+- Not clicked through in a browser. Full suite 644 of 644 passed. Merged to `main` and deployed on request.
+

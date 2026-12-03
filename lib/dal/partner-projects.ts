@@ -5,6 +5,7 @@ import { actorRef, writeAudit } from "./audit";
 import { mysqlCode } from "./assignments";
 import { RuleError, requireAdmin, requirePerm, type Actor } from "./guard";
 import { checkNichePair, findOrAddSubNiche, nicheNames } from "./niches";
+import { companyRates } from "./exchange-rates";
 import { infoValues, rememberOptions, toRemember } from "./project-info";
 import type { ProjectInfoInput, ProjectStatus } from "@/lib/project-info";
 import { ownEmployee } from "./partner-employees";
@@ -46,10 +47,17 @@ export type MyProject = {
   status: ProjectStatus;
   priceMinor: number | null;
   priceCurrency: string | null;
+  /** the company rate for the price currency (set by an admin), null until one exists */
   priceFx: string | null;
+  receivedOn: string | null;
+  dueOn: string | null;
+  feePlatformMinor: number | null;
+  feeWithdrawalMinor: number | null;
+  feeVatMinor: number | null;
+  feeOtherMinor: number | null;
   streamLabel: string | null;
   kindLabel: string | null;
-  /** the price in the base currency (rate typed when it was priced), whole cents */
+  /** the price in the base currency at the company rate, whole cents */
   priceBaseMinor: number | null;
   /** paid income on this project, in the base currency, whole cents */
   receivedBaseMinor: number;
@@ -66,7 +74,7 @@ export async function myProjects(actor: Actor): Promise<MyProject[]> {
   ensure(actor, "view");
   const db = getDb();
   const rows = await db
-    .select({ id: projects.id, name: projects.name, streamId: projects.streamId, stream: streams.name, active: projects.active, teamVisible: projects.teamVisible, nicheId: projects.nicheId, subNicheId: projects.subNicheId, leadId: projects.leadUserId, typedLead: projects.leadName, clientName: projects.clientName, websiteUrl: projects.websiteUrl, workNotes: projects.workNotes, status: projects.status, priceMinor: projects.priceMinor, priceCurrency: projects.priceCurrency, priceFx: projects.priceFxRateToBase, streamLabel: projects.streamLabel, kindLabel: projects.kindLabel })
+    .select({ id: projects.id, name: projects.name, streamId: projects.streamId, stream: streams.name, active: projects.active, teamVisible: projects.teamVisible, nicheId: projects.nicheId, subNicheId: projects.subNicheId, leadId: projects.leadUserId, typedLead: projects.leadName, clientName: projects.clientName, websiteUrl: projects.websiteUrl, workNotes: projects.workNotes, status: projects.status, priceMinor: projects.priceMinor, priceCurrency: projects.priceCurrency, receivedOn: projects.receivedOn, dueOn: projects.dueOn, feePlatformMinor: projects.feePlatformMinor, feeWithdrawalMinor: projects.feeWithdrawalMinor, feeVatMinor: projects.feeVatMinor, feeOtherMinor: projects.feeOtherMinor, streamLabel: projects.streamLabel, kindLabel: projects.kindLabel })
     .from(projects)
     .innerJoin(streams, eq(streams.id, projects.streamId))
     .where(own(db, actor))
@@ -86,14 +94,16 @@ export async function myProjects(actor: Actor): Promise<MyProject[]> {
     .from(incomeEntries)
     .where(and(inArray(incomeEntries.projectId, rows.map((r) => r.id)), moneyRowsWhere(actor, { streamId: incomeEntries.streamId, countryCode: incomeEntries.countryCode })))
     .groupBy(incomeEntries.projectId);
+  const rates = await companyRates(db);
   return rows.map(({ typedLead, ...r }) => ({
     ...r,
+    priceFx: r.priceCurrency ? rates[r.priceCurrency] ?? null : null,
     status: (r.status as ProjectStatus) || "ongoing",
     niche: r.nicheId ? names.niche.get(r.nicheId) ?? null : null,
     subNiche: r.subNicheId ? names.sub.get(r.subNicheId) ?? null : null,
     leadName: typedLead || (r.leadId ? (leads.find((l) => l.id === r.leadId)?.name || leads.find((l) => l.id === r.leadId)?.email) ?? null : null),
     members: members.filter((m) => m.projectId === r.id).map((m) => ({ id: m.id, name: m.name || m.email })),
-    priceBaseMinor: r.priceMinor !== null && r.priceFx ? Math.round(r.priceMinor * Number(r.priceFx)) : null,
+    priceBaseMinor: r.priceMinor !== null && r.priceCurrency && rates[r.priceCurrency] ? Math.round(r.priceMinor * Number(rates[r.priceCurrency])) : null,
     receivedBaseMinor: Number(received.find((x) => x.projectId === r.id)?.paid ?? 0),
   }));
 }
@@ -288,7 +298,8 @@ export async function setMyProjectInfo(actor: Actor, id: string, input: ProjectI
     const p = await loadMine(tx, actor, id);
     const info = await infoValues(tx, input);
     const before = { clientName: p.clientName, websiteUrl: p.websiteUrl, workNotes: p.workNotes, status: p.status, priceMinor: p.priceMinor, priceCurrency: p.priceCurrency, streamLabel: p.streamLabel, kindLabel: p.kindLabel };
-    await tx.update(projects).set({ clientName: info.clientName, websiteUrl: info.websiteUrl, workNotes: info.workNotes, status: info.status, priceMinor: info.priceMinor, priceCurrency: info.priceCurrency, priceFxRateToBase: info.priceFxRateToBase, streamLabel: info.streamLabel, kindLabel: info.kindLabel }).where(eq(projects.id, id));
+    const { leadName: _lead, ...columns } = info; // the lead is changed on its own form
+    await tx.update(projects).set(columns).where(eq(projects.id, id));
     await rememberOptions(tx, actor, toRemember({ ...info, leadName: null }));
     await writeAudit(tx, actorRef(actor), { action: "update", entity: "partner_projects", entityId: id, summary: `Edited project details: ${p.name}`, before, after: { clientName: info.clientName, websiteUrl: info.websiteUrl, workNotes: info.workNotes, status: info.status, priceMinor: info.priceMinor, priceCurrency: info.priceCurrency, streamLabel: info.streamLabel, kindLabel: info.kindLabel } });
   });

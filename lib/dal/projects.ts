@@ -38,6 +38,12 @@ export type OwnerProject = {
   priceMinor: number | null;
   priceCurrency: string | null;
   priceFxRateToBase: string | null;
+  receivedOn: string | null;
+  dueOn: string | null;
+  feePlatformMinor: number | null;
+  feeWithdrawalMinor: number | null;
+  feeVatMinor: number | null;
+  feeOtherMinor: number | null;
   streamLabel: string | null;
   kindLabel: string | null;
   leadName: string | null;
@@ -56,7 +62,7 @@ export async function ownerProjects(
   const db = getDb();
   const [list, totals, hidden, people, streamRows, partnerRows, reps] = await Promise.all([
     db
-      .select({ id: projects.id, name: projects.name, streamId: projects.streamId, streamName: streams.name, active: projects.active, clientName: projects.clientName, websiteUrl: projects.websiteUrl, workNotes: projects.workNotes, status: projects.status, priceMinor: projects.priceMinor, priceCurrency: projects.priceCurrency, priceFxRateToBase: projects.priceFxRateToBase, streamLabel: projects.streamLabel, kindLabel: projects.kindLabel, leadName: projects.leadName })
+      .select({ id: projects.id, name: projects.name, streamId: projects.streamId, streamName: streams.name, active: projects.active, clientName: projects.clientName, websiteUrl: projects.websiteUrl, workNotes: projects.workNotes, status: projects.status, priceMinor: projects.priceMinor, priceCurrency: projects.priceCurrency, priceFxRateToBase: projects.priceFxRateToBase, receivedOn: projects.receivedOn, dueOn: projects.dueOn, feePlatformMinor: projects.feePlatformMinor, feeWithdrawalMinor: projects.feeWithdrawalMinor, feeVatMinor: projects.feeVatMinor, feeOtherMinor: projects.feeOtherMinor, streamLabel: projects.streamLabel, kindLabel: projects.kindLabel, leadName: projects.leadName })
       .from(projects)
       .innerJoin(streams, eq(streams.id, projects.streamId))
       .orderBy(asc(streams.sort), asc(streams.name), asc(projects.name)),

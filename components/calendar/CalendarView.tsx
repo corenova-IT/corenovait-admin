@@ -10,7 +10,7 @@ import { WEEKDAYS_SHORT } from "@/lib/zoned";
 import { EventPanel, type CalAction, type EventLookups } from "./EventForms";
 import { ScrollX } from "@/components/ui/ScrollX";
 
-const PREFIX: Partial<Record<CalendarKind, string>> = { task: "Due", payment: "Pay", deadline: "Deadline" };
+const PREFIX: Partial<Record<CalendarKind, string>> = { task: "Due", payment: "Pay", paid: "Done", deadline: "Deadline" };
 
 const dayLabel = (d: string, opts: Intl.DateTimeFormatOptions) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { ...opts, timeZone: "UTC" });
 

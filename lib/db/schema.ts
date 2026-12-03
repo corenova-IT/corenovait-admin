@@ -358,6 +358,14 @@ export const projects = mysqlTable(
     priceMinor: bigint("price_minor", { mode: "number" }),
     priceCurrency: char("price_currency", { length: 3 }),
     priceFxRateToBase: decimal("price_fx_rate_to_base", { precision: 18, scale: 8 }),
+    /** when we got the project and when it has to be delivered */
+    receivedOn: date("received_on", { mode: "string" }),
+    dueOn: date("due_on", { mode: "string" }),
+    /** taxes and fees expected on the price, in the price currency */
+    feePlatformMinor: bigint("fee_platform_minor", { mode: "number" }),
+    feeWithdrawalMinor: bigint("fee_withdrawal_minor", { mode: "number" }),
+    feeVatMinor: bigint("fee_vat_minor", { mode: "number" }),
+    feeOtherMinor: bigint("fee_other_minor", { mode: "number" }),
     /** typed-in names: a custom stream label, a custom kind of work, and a lead who is not a user */
     streamLabel: varchar("stream_label", { length: 120 }),
     kindLabel: varchar("kind_label", { length: 120 }),
@@ -1146,3 +1154,11 @@ export const notifications = mysqlTable(
   },
   (t) => [uniqueIndex("notif_dedupe_uq").on(t.dedupeKey), index("notif_user_idx").on(t.userId, t.readAt, t.createdAt), index("notif_email_idx").on(t.emailedAt, t.emailSkipped)]
 );
+
+/** The company exchange rates an admin keeps: what one unit of a currency is worth in the base currency. */
+export const exchangeRates = mysqlTable("exchange_rates", {
+  currency: char("currency", { length: 3 }).primaryKey(),
+  rateToBase: decimal("rate_to_base", { precision: 18, scale: 8 }).notNull(),
+  updatedBy: varchar("updated_by", { length: 36 }),
+  updatedAt: updatedAt(),
+});
