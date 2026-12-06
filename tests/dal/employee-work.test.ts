@@ -64,7 +64,7 @@ beforeAll(async () => {
   await pp.setMyProjectTeamVisible(a, P.a2, true);
   await pp.setMyProjectMembers(a, P.a3, [E.a2]);
   await pp.setMyProjectMembers(b, P.b1, [E.b1]);
-  const task = (title: string, over: Record<string, unknown>) => ({ id: crypto.randomUUID(), title, createdBy: ids.a, streamId: S.upwork, ...over });
+  const task = (title: string, over: Record<string, unknown>) => ({ id: crypto.randomUUID(), title, createdBy: ids.a, partnerId: ids.a as string, streamId: S.upwork, ...over });
   const rowsT = {
     t1: task("T1 mine in project", { assigneeId: E.a1, projectId: P.a1, dueDate: "2026-06-10" }),
     t2: task("T2 mine no project", { assigneeId: E.a1 }),
@@ -72,7 +72,7 @@ beforeAll(async () => {
     t4: task("T4 someone else's", { assigneeId: E.a2, projectId: P.a1 }),
     t5: task("T5 archived", { assigneeId: E.a1, archivedAt: new Date() }),
     t6: task("T6 other stream", { assigneeId: E.a1, streamId: S.fiverr }),
-    t7: task("T7 B's employee", { assigneeId: E.b1, streamId: S.fiverr, projectId: P.b1 }),
+    t7: task("T7 B's employee", { assigneeId: E.b1, streamId: S.fiverr, projectId: P.b1, partnerId: ids.b }),
   };
   await t.db.insert(t.schema.tasks).values(Object.values(rowsT));
   T = Object.fromEntries(Object.entries(rowsT).map(([k, v]) => [k, v.id])) as typeof T;

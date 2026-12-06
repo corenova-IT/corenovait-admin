@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, isNull, notExists, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, isNull, notExists, or, sql, type SQL } from "drizzle-orm";
 import type { MySqlColumn } from "drizzle-orm/mysql-core";
 import { schema, type Db, type Tx } from "@/lib/db";
 import { AccessDenied, RuleError, assertCaller, callerOk, type Actor } from "./guard";
@@ -16,6 +16,9 @@ import { can } from "@/lib/permissions";
  *     never matches, so company-wide rows stay admin-only.
  *   - Non-money rows (projects, tasks): the stream must match, and the partner must have
  *     at least one country assigned (no countries = no data at all).
+ *   - Several partners can share a stream and a country, so the rows themselves say whose they are: on every table
+ *     that has a partner_id column (projects, tasks, income, expenses, subscriptions, employee pay) a partner sees
+ *     only the rows whose partner_id is theirs. Rows with no partner_id are admin-only.
  *   - A project the Owner hid from the partner disappears with everything filed under it.
  *   - Writes never trust the form: stream and country are checked against the assignment.
  *
@@ -36,7 +39,13 @@ export class NotFound extends RuleError {
 
 const NOTHING = sql`false`;
 
-export type PartnerScope = { streamIds: number[]; countryCodes: string[]; hasData: boolean };
+export type PartnerScope = { partnerId: string; streamIds: readonly number[]; countryCodes: readonly string[]; hasData: boolean };
+
+/** Rows that belong to this partner: `partner_id = them`, on whichever table the column belongs to (none = no extra condition). */
+function ownRows(partnerId: string, col: MySqlColumn): SQL | undefined {
+  const owner = (getTableColumns(col.table as never) as Record<string, MySqlColumn | undefined>).partnerId;
+  return owner ? eq(owner, partnerId) : undefined;
+}
 
 /** True for a signed-in Partner (by preset; a custom role can never be one). */
 export function isStreamPartner(actor: Actor): boolean {
@@ -53,10 +62,10 @@ export function partnerScope(actor: Actor): PartnerScope {
   if (!isStreamPartner(actor) || !can(actor.perms, "stream_partner", "view")) throw new AccessDenied();
   const s = actor.scoped;
   if (!s || s.kind !== "stream_partner") throw new AccessDenied();
-  return { streamIds: [...s.streamIds], countryCodes: [...s.countryCodes], hasData: s.streamIds.length > 0 && s.countryCodes.length > 0 };
+  return { partnerId: actor.userId, streamIds: [...s.streamIds], countryCodes: [...s.countryCodes], hasData: s.streamIds.length > 0 && s.countryCodes.length > 0 };
 }
 
-export type Assignment = { streamIds: readonly number[]; countryCodes: readonly string[] };
+export type Assignment = { partnerId: string; streamIds: readonly number[]; countryCodes: readonly string[] };
 
 /**
  * The same two rules for a GIVEN assignment (not the signed-in caller). The admin Partners pages use these
@@ -65,11 +74,11 @@ export type Assignment = { streamIds: readonly number[]; countryCodes: readonly 
  */
 export function moneyRowsFor(p: Assignment, cols: { streamId: MySqlColumn; countryCode: MySqlColumn }): SQL {
   if (!p.streamIds.length || !p.countryCodes.length) return NOTHING;
-  return and(inArray(cols.streamId, [...p.streamIds]), inArray(cols.countryCode, [...p.countryCodes])) ?? NOTHING;
+  return and(inArray(cols.streamId, [...p.streamIds]), inArray(cols.countryCode, [...p.countryCodes]), ownRows(p.partnerId, cols.streamId)) ?? NOTHING;
 }
 export function streamRowsFor(p: Assignment, cols: { streamId: MySqlColumn }): SQL {
   if (!p.streamIds.length || !p.countryCodes.length) return NOTHING;
-  return inArray(cols.streamId, [...p.streamIds]);
+  return and(inArray(cols.streamId, [...p.streamIds]), ownRows(p.partnerId, cols.streamId)) ?? NOTHING;
 }
 
 /** Money rows: `stream_id IN (assigned) AND country_code IN (assigned)`. */

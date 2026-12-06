@@ -72,7 +72,7 @@ export async function createMyIncome(actor: Actor, input: IncomeInput, attachmen
   const id = crypto.randomUUID();
   const file = attachment ? await saveUpload(actor, { module: "stream_partner", entityType: "income_entries", entityId: id, ...attachment }) : null;
   await db.transaction(async (tx) => {
-    await tx.insert(incomeEntries).values({ id, ...v, representativeId: null, commissionRate: null, invoiceFileId: file?.id ?? null, createdBy: actor.userId });
+    await tx.insert(incomeEntries).values({ id, ...v, representativeId: null, commissionRate: null, invoiceFileId: file?.id ?? null, partnerId: actor.userId, createdBy: actor.userId });
     const [after] = await tx.select().from(incomeEntries).where(eq(incomeEntries.id, id));
     await writeAudit(tx, actorRef(actor), { action: "create", entity: "income_entries", entityId: id, summary: `Added income: ${v.client || v.description || "payment"}`, after });
   });

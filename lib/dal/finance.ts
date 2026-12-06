@@ -11,6 +11,7 @@ import { rateToDecimal, toSafeNumber } from "./internal";
 import { snapshotShares } from "./shares";
 import { incomeVisible, projectHiddenFromActor } from "./visibility";
 import { notHiddenFrom } from "./scope";
+import { ownerForRow } from "./row-owner";
 
 /**
  * Income and expenses (module "transactions").
@@ -391,7 +392,7 @@ export async function createIncome(actor: Actor, input: IncomeInput, attachment?
   const id = crypto.randomUUID();
   const file = attachment ? await saveUpload(actor, { module: "transactions", entityType: "income_entries", entityId: id, ...attachment }) : null;
   await db.transaction(async (tx) => {
-    await tx.insert(incomeEntries).values({ id, ...values, commissionRate, invoiceFileId: file?.id ?? null, createdBy: actor.userId });
+    await tx.insert(incomeEntries).values({ id, ...values, partnerId: await ownerForRow(tx, values), commissionRate, invoiceFileId: file?.id ?? null, createdBy: actor.userId });
     await snapshotShares(tx, id, values.projectId);
     const [after] = await tx.select().from(incomeEntries).where(eq(incomeEntries.id, id));
     await writeAudit(tx, actorRef(actor), { action: "create", entity: "income_entries", entityId: id, after });
@@ -505,7 +506,7 @@ export async function createExpense(actor: Actor, input: ExpenseInput, attachmen
   const id = crypto.randomUUID();
   const file = attachment ? await saveUpload(actor, { module: "transactions", entityType: "expenses", entityId: id, ...attachment }) : null;
   await getDb().transaction(async (tx) => {
-    await tx.insert(expenses).values({ id, ...values, receiptFileId: file?.id ?? null, createdBy: actor.userId });
+    await tx.insert(expenses).values({ id, ...values, partnerId: await ownerForRow(tx, values), receiptFileId: file?.id ?? null, createdBy: actor.userId });
     const [after] = await tx.select().from(expenses).where(eq(expenses.id, id));
     await writeAudit(tx, actorRef(actor), { action: "create", entity: "expenses", entityId: id, after });
   });
@@ -685,6 +686,7 @@ export async function importIncomeCsv(actor: Actor, text: string): Promise<Impor
   });
   if (errors.length) return { ok: false, errors: errors.slice(0, 25) };
   await db.transaction(async (tx) => {
+    for (const v of values) v.partnerId = await ownerForRow(tx, v);
     await tx.insert(incomeEntries).values(values);
     await writeAuditMany(
       tx,
@@ -729,6 +731,7 @@ export async function importExpensesCsv(actor: Actor, text: string): Promise<Imp
   });
   if (errors.length) return { ok: false, errors: errors.slice(0, 25) };
   await getDb().transaction(async (tx) => {
+    for (const v of values) v.partnerId = await ownerForRow(tx, v);
     await tx.insert(expenses).values(values);
     await writeAuditMany(
       tx,

@@ -265,9 +265,9 @@ export async function adminProjectMoney(actor: Actor, raw: MoneyFiltersInput = {
       : Promise.resolve(null),
   ]);
   // a chosen partner means exactly their streams AND countries (the same rule as their own view); stream/country narrow further
-  let a: { streamIds: number[]; countryCodes: string[] } | null = null;
+  let a: { partnerId: string; streamIds: number[]; countryCodes: string[] } | null = null;
   if (assigned) {
-    a = { streamIds: assigned[0].map((x) => x.id), countryCodes: assigned[1].map((x) => x.code) };
+    a = { partnerId: f.partner!, streamIds: assigned[0].map((x) => x.id), countryCodes: assigned[1].map((x) => x.code) };
     if (f.stream) a.streamIds = a.streamIds.filter((x) => x === f.stream);
     if (f.country) a.countryCodes = a.countryCodes.filter((x) => x === f.country);
   }

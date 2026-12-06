@@ -7,6 +7,7 @@ import { RuleError, requireOwner, type Actor } from "./guard";
 import { infoValues, rememberOptions, toRemember } from "./project-info";
 import type { ProjectInfoInput, ProjectStatus } from "@/lib/project-info";
 import { percentToRate } from "./revenue";
+import { ownerForRow } from "./row-owner";
 import { resnapshotProject } from "./shares";
 
 /**
@@ -124,7 +125,7 @@ export async function createProject(actor: Actor, input: { streamId: number; nam
   try {
     await db.transaction(async (tx) => {
       const info = await infoValues(tx, input);
-      await tx.insert(projects).values({ id, streamId: stream.id, name: name.data, createdBy: actor.userId, ...info });
+      await tx.insert(projects).values({ id, streamId: stream.id, name: name.data, partnerId: await ownerForRow(tx, { streamId: stream.id }), createdBy: actor.userId, ...info });
       await rememberOptions(tx, actor, toRemember(info));
       await writeAudit(tx, actorRef(actor), { action: "create", entity: "projects", entityId: id, summary: `Project "${name.data}" created`, after: { streamId: stream.id, name: name.data, ...info } });
     });

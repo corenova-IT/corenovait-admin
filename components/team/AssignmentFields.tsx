@@ -31,7 +31,7 @@ export function AssignmentFields({
         <legend className="label-mono mb-2">Streams they run</legend>
         <ul className="grid gap-2 sm:grid-cols-2">
           {options.streams.map((s) => {
-            const takenByOther = s.partnerUserId !== null && s.partnerUserId !== userId;
+            const others = s.partners.filter((p) => p.id !== userId);
             const id = `${idPrefix}-stream-${s.id}`;
             return (
               <li key={s.id} className="flex items-start gap-2">
@@ -41,19 +41,18 @@ export function AssignmentFields({
                   name="streamIds"
                   value={s.id}
                   checked={streamIds.includes(s.id)}
-                  disabled={takenByOther}
                   onChange={(e) => setStreamIds((l) => toggle(l, s.id, e.target.checked))}
-                  className="mt-0.5 size-[18px] cursor-pointer accent-[var(--accent)] disabled:cursor-not-allowed"
+                  className="mt-0.5 size-[18px] cursor-pointer accent-[var(--accent)]"
                 />
-                <label htmlFor={id} className={takenByOther ? "text-sm text-muted" : "text-sm text-ink"}>
+                <label htmlFor={id} className="text-sm text-ink">
                   {s.name}
-                  {takenByOther && <span className="block text-xs">Already belongs to {s.partnerName}</span>}
+                  {others.length > 0 && <span className="block text-xs text-muted">Also run by {others.map((p) => p.name).join(", ")}</span>}
                 </label>
               </li>
             );
           })}
         </ul>
-        <p className="mt-2 text-xs text-muted">A stream can have only one partner.</p>
+        <p className="mt-2 text-xs text-muted">Any number of partners can run the same stream. Each one only ever sees their own projects and money.</p>
       </fieldset>
 
       <fieldset>

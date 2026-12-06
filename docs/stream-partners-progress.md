@@ -467,3 +467,19 @@ Requested in chat: a completed project's money showed nowhere, because totals co
 - These are ordinary income entries (`lib/dal/project-payment.ts`), so the existing income rules apply: scope, audit, shares, and a partner can change only their own entries without shares. Rate is the company rate from Settings; the project's taxes and fees are applied in proportion. Paid and due together can't exceed the price.
 - Marking a project "Completed" still records no money.
 - Not clicked through in a browser. Tests: `tests/dal/project-payment.test.ts` (4). Full suite 648 of 648 passed. Merged to `main` and deployed on request.
+
+### Run 16 (2026-12-06)
+Requested in chat: a stream (and a country) can be run by **several partners**; each partner can run many streams. This **changes the spec rule "one stream belongs to at most one partner"** on the owner's instruction (`stream-partners-spec.md` line 18 is now out of date).
+**Migration `drizzle/0020_partner_owner_many_per_stream.sql` is a file only: please review it before this is merged, because the deploy applies it.** It is not run on the live database. What it does:
+- Adds `partner_id` (the partner a row belongs to) to `projects`, `tasks`, `income_entries`, `expenses`, `subscriptions`, `employee_pay_plans`, `employee_pay_records`, plus `projects.partner_key` (a generated column) so a project name is unique per partner and stream.
+- Fills it for every existing row with the partner who runs its stream today (money rows also need the row's country to be one of that partner's, which is exactly what the partner could see before). Anything the partner could not see before keeps no partner, so it stays admin only.
+- Replaces the primary key of `stream_partner_streams` (was the stream alone, now stream + partner) and the unique project name key (was stream + name, now stream + name + partner). New indexes are added before the old keys are dropped (MySQL needs an index for the foreign keys at every step). Nothing is deleted.
+- Tested on a throwaway database taken to migration 0019 with a partner and money, then migrated: `tests/dal/partner-owner-migration.test.ts` (2 tests).
+Code:
+- The scoped-query helper (`lib/dal/scope.ts`) adds "this row's `partner_id` is me" to every partner query, found automatically from the table's `partnerId` column. A row with no partner is admin only. So two partners with the same stream and country never see each other's projects, tasks, income, expenses, subscriptions or employee pay.
+- Every partner write puts the partner's id on the row (expense, subscription and its paid expense, income, project, task, employee pay plan and monthly record).
+- Rows an admin enters (`lib/dal/row-owner.ts`): on a project they belong to that project's partner; otherwise to the one partner who runs that stream and country; if several partners share it, to nobody (admin only). **An admin who wants a row to show for a partner should enter it against one of that partner's projects.** There is no "owner" chooser yet.
+- Team page: streams are no longer greyed out; a stream shows "Also run by ...". The "already belongs to" refusal is gone. Two admins assigning at once is retried on a database deadlock.
+- Employees: a task shows to an employee only if it belongs to the partner they work for.
+Tests: the old "one partner per stream" tests now check the opposite; new test that two partners sharing a stream and country each see only their own rows. Typecheck clean.
+Full suite 651 of 651 passed. Not pushed, not merged, not deployed: waiting for the review of migration 0020.

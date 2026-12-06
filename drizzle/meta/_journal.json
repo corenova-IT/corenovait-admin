@@ -141,6 +141,13 @@
       "when": 1796287751249,
       "tag": "0019_project_dates_rates",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "5",
+      "when": 1796570903647,
+      "tag": "0020_partner_owner_many_per_stream",
+      "breakpoints": true
     }
   ]
 }

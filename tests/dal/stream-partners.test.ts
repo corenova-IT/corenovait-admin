@@ -175,26 +175,28 @@ describe("giving a partner streams and countries", () => {
     expect(await auditRows("stream_partner_streams", ids.sp1)).toHaveLength(1);
   });
 
-  it("allows only one partner per stream, and says whose it is", async () => {
+  it("lets several partners run the same stream, and the overview lists all of them", async () => {
     const owner = await as(ids.owner);
-    await expect(assign.setAssignments(owner, { userId: ids.sp2, streamIds: [S.fiverr], countryCodes: ["AU"] })).rejects.toThrow(/Fiverr already belongs to sp1.*only one partner/i);
-    expect(await streamIdsOf(ids.sp2)).toEqual([]);
-    expect(await countriesOf(ids.sp2)).toEqual([]);
-    // the database says the same, whatever the app does
+    await assign.setAssignments(owner, { userId: ids.sp2, streamIds: [S.fiverr], countryCodes: ["AU"] });
+    expect(await streamIdsOf(ids.sp1)).toEqual([S.upwork, S.fiverr].sort());
+    expect(await streamIdsOf(ids.sp2)).toEqual([S.fiverr]);
+    const { options } = await assign.assignmentOverview(owner);
+    expect(options.streams.find((x) => x.id === S.fiverr)?.partners.map((x) => x.id).sort()).toEqual([ids.sp1, ids.sp2].sort());
+    // the database refuses only the same partner twice on one stream
     await expect(t.db.insert(t.schema.streamPartnerStreams).values({ streamId: S.fiverr, userId: ids.sp2 })).rejects.toThrow();
+    await assign.setAssignments(owner, { userId: ids.sp2, streamIds: [], countryCodes: [] });
+    expect(await streamIdsOf(ids.sp2)).toEqual([]);
   });
 
-  it("handles two admins claiming the same free stream at the same moment: exactly one wins", async () => {
+  it("handles two admins giving the same stream to two partners at the same moment: both get it", async () => {
     const [a1, a2] = [await as(ids.owner), await as(ids.admin2)];
     const results = await Promise.allSettled([
       assign.setAssignments(a1, { userId: ids.sp2, streamIds: [S.pph], countryCodes: ["AU"] }),
       assign.setAssignments(a2, { userId: ids.sp3, streamIds: [S.pph], countryCodes: ["AU"] }),
     ]);
-    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-    const loser = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
-    expect(loser.reason).toMatchObject({ name: "RuleError" });
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2);
     const holders = await t.db.select().from(t.schema.streamPartnerStreams).where(eq(t.schema.streamPartnerStreams.streamId, S.pph));
-    expect(holders).toHaveLength(1);
+    expect(holders).toHaveLength(2);
     // put things back for the tests below
     const owner = await as(ids.owner);
     await assign.setAssignments(owner, { userId: ids.sp2, streamIds: [], countryCodes: [] });
@@ -229,11 +231,15 @@ describe("giving a partner streams and countries", () => {
     expect(await countriesOf(inv.userId)).toEqual(["OTHER"]);
     expect((await userRow(t, inv.userId)).mfaRequired).toBe(true);
 
-    // a taken stream refuses the whole invite: no half-created account is left behind
+    // a stream that already has a partner can be given to another one too
+    const second = await team.inviteUser(owner, { email: "second.partner@example.test", fullName: "Second", jobTitle: "", presetId: "stream_partner", streamIds: [S.web], countryCodes: ["GB"] });
+    expect(await streamIdsOf(second.userId)).toEqual([S.web]);
+    expect(await streamIdsOf(inv.userId)).toEqual([S.web]);
+    // a stream that doesn't exist refuses the whole invite: no half-created account is left behind
     await expect(
-      team.inviteUser(owner, { email: "second.partner@example.test", fullName: "Second", jobTitle: "", presetId: "stream_partner", streamIds: [S.web], countryCodes: ["GB"] })
-    ).rejects.toThrow(/already belongs to/i);
-    const [ghost] = await t.db.select().from(t.schema.users).where(eq(t.schema.users.email, "second.partner@example.test"));
+      team.inviteUser(owner, { email: "ghost.partner@example.test", fullName: "Ghost", jobTitle: "", presetId: "stream_partner", streamIds: [987654], countryCodes: ["GB"] })
+    ).rejects.toThrow(/choose streams from the list/i);
+    const [ghost] = await t.db.select().from(t.schema.users).where(eq(t.schema.users.email, "ghost.partner@example.test"));
     expect(ghost).toBeUndefined();
 
     // streams and countries belong to partners only
@@ -289,6 +295,8 @@ describe("the shared scoped-query helper", () => {
     createdBy: ids.owner,
     ...over,
   });
+  // every row belongs to one partner (the partner_id column); a partner only ever sees their own
+  const own = (partnerId: string | null, over: Record<string, unknown>) => ({ partnerId, ...over });
   const visibleExpenses = async (actor: typeof a) =>
     (await t.db.select({ id: t.schema.expenses.id }).from(t.schema.expenses).where(scope.moneyRowsWhere(actor, { streamId: t.schema.expenses.streamId, countryCode: t.schema.expenses.countryCode }))).map((r) => r.id).sort();
   const visibleTasks = async (actor: typeof a) =>
@@ -314,13 +322,14 @@ describe("the shared scoped-query helper", () => {
 
     // money rows
     const rows = {
-      aMatch: expenseRow({ streamId: S.upwork, countryCode: "GB" }),
-      aWrongCountry: expenseRow({ streamId: S.upwork, countryCode: "AU" }),
-      aNoCountry: expenseRow({ streamId: S.upwork, countryCode: null }),
-      bMatch: expenseRow({ streamId: S.fiverr, countryCode: "AU" }),
-      bWrongStream: expenseRow({ streamId: S.upwork, countryCode: "AU" }),
-      noStream: expenseRow({ streamId: null, countryCode: "GB" }),
-      cStreamOnly: expenseRow({ streamId: S.pph, countryCode: "GB" }),
+      aMatch: expenseRow(own(ids.sp1, { streamId: S.upwork, countryCode: "GB" })),
+      aWrongCountry: expenseRow(own(ids.sp1, { streamId: S.upwork, countryCode: "AU" })),
+      aNoCountry: expenseRow(own(ids.sp1, { streamId: S.upwork, countryCode: null })),
+      bMatch: expenseRow(own(ids.sp2, { streamId: S.fiverr, countryCode: "AU" })),
+      bWrongStream: expenseRow(own(ids.sp2, { streamId: S.upwork, countryCode: "AU" })),
+      noStream: expenseRow(own(null, { streamId: null, countryCode: "GB" })),
+      cStreamOnly: expenseRow(own(ids.sp3, { streamId: S.pph, countryCode: "GB" })),
+      noOwner: expenseRow(own(null, { streamId: S.upwork, countryCode: "GB" })),
     };
     await t.db.insert(t.schema.expenses).values(Object.values(rows));
     row = Object.fromEntries(Object.entries(rows).map(([k, v]) => [k, v.id]));
@@ -331,11 +340,11 @@ describe("the shared scoped-query helper", () => {
     await proj.setProjectHidden(owner, { projectId: proj2, userId: ids.sp1, hidden: true });
     const task1 = (over: Record<string, unknown>) => ({ id: crypto.randomUUID(), title: "T", createdBy: ids.owner, ...over });
     const trows = {
-      aTask: task1({ streamId: S.upwork }),
-      aTaskInProject: task1({ streamId: S.upwork, projectId: proj1 }),
-      aTaskInHiddenProject: task1({ streamId: S.upwork, projectId: proj2 }),
-      bTask: task1({ streamId: S.fiverr }),
-      cTask: task1({ streamId: S.pph }),
+      aTask: task1({ streamId: S.upwork, partnerId: ids.sp1 }),
+      aTaskInProject: task1({ streamId: S.upwork, projectId: proj1, partnerId: ids.sp1 }),
+      aTaskInHiddenProject: task1({ streamId: S.upwork, projectId: proj2, partnerId: ids.sp1 }),
+      bTask: task1({ streamId: S.fiverr, partnerId: ids.sp2 }),
+      cTask: task1({ streamId: S.pph, partnerId: ids.sp3 }),
       companyTask: task1({}),
     };
     await t.db.insert(t.schema.tasks).values(Object.values(trows));
@@ -345,6 +354,40 @@ describe("the shared scoped-query helper", () => {
   it("money rows need the stream AND the country; nothing else matches", async () => {
     expect(await visibleExpenses(a)).toEqual([row.aMatch]);
     expect(await visibleExpenses(b)).toEqual([row.bMatch]);
+  });
+
+  it("two partners can share a stream and a country and still never see each other's rows", async () => {
+    const owner = await as(ids.owner);
+    await assign.setAssignments(owner, { userId: ids.sp2, streamIds: [S.fiverr, S.upwork], countryCodes: ["AU", "GB"] });
+    const b2 = await as(ids.sp2);
+    const mk = (partnerId: string | null) => expenseRow({ streamId: S.upwork, countryCode: "GB", partnerId });
+    const [forA, forB, forNobody] = [mk(ids.sp1), mk(ids.sp2), mk(null)];
+    await t.db.insert(t.schema.expenses).values([forA, forB, forNobody]);
+    // the same stream, the same country, and each of them sees exactly their own
+    expect(await visibleExpenses(a)).toEqual([row.aMatch, forA.id].sort());
+    expect(await visibleExpenses(b2)).toEqual([row.bMatch, row.bWrongStream, forB.id].sort());
+    // a row with no partner (an admin's, with two partners to choose from) is for admins only
+    expect(await visibleExpenses(a)).not.toContain(forNobody.id);
+    expect(await visibleExpenses(b2)).not.toContain(forNobody.id);
+    expect(await visibleExpenses(a)).not.toContain(forB.id);
+    // what one writes is theirs alone
+    const writes = await import("@/lib/dal/partner-writes");
+    const mineId = await writes.createMyExpense(b2, { expenseDate: "2026-10-03", category: "Software", vendor: "Tool", amount: "7", currency: "AUD", fxRate: "1", streamId: S.upwork, countryCode: "GB" } as never);
+    expect(await visibleExpenses(b2)).toContain(mineId);
+    expect(await visibleExpenses(a)).not.toContain(mineId);
+    await expect(writes.updateMyExpense(a, mineId, { expenseDate: "2026-10-03", category: "Software", vendor: "Tool", amount: "8", currency: "AUD", fxRate: "1", streamId: S.upwork, countryCode: "GB" } as never)).rejects.toThrow(scope.NotFound);
+    // and the tasks a partner sees follow the same rule
+    const sharedTask = { id: crypto.randomUUID(), title: "Theirs", createdBy: ids.owner, streamId: S.upwork, partnerId: ids.sp2 };
+    await t.db.insert(t.schema.tasks).values(sharedTask);
+    expect(await visibleTasks(b2)).toContain(sharedTask.id);
+    expect(await visibleTasks(a)).not.toContain(sharedTask.id);
+    // put partner B back as the tests below expect
+    await assign.setAssignments(owner, { userId: ids.sp2, streamIds: [S.fiverr], countryCodes: ["AU"] });
+    await t.db.delete(t.schema.tasks).where(eq(t.schema.tasks.id, sharedTask.id));
+    await t.db.delete(t.schema.expenses).where(eq(t.schema.expenses.id, mineId));
+    await t.db.delete(t.schema.expenses).where(eq(t.schema.expenses.id, forA.id));
+    await t.db.delete(t.schema.expenses).where(eq(t.schema.expenses.id, forB.id));
+    await t.db.delete(t.schema.expenses).where(eq(t.schema.expenses.id, forNobody.id));
   });
 
   it("no countries = nothing, and no streams = nothing", async () => {

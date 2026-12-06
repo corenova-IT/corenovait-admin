@@ -7,6 +7,7 @@ import { addDays, daysBetween, dueDatesUntil, nextCycleDate, todayIn, type Cycle
 import { actorRef, writeAudit } from "./audit";
 import { baseCurrency, checkExpenseRefs, moneyFields, moneyValues } from "./finance";
 import { AccessDenied, RuleError, requirePerm, rowAllowed, scopeWhere, type Actor } from "./guard";
+import { ownerForRow } from "./row-owner";
 
 /**
  * Payments and subscriptions (module "payments").
@@ -234,7 +235,7 @@ export async function saveSubscription(actor: Actor, id: string | null, input: S
   return db.transaction(async (tx) => {
     if (!id) {
       const newId = crypto.randomUUID();
-      await tx.insert(subscriptions).values({ id: newId, ...values, createdBy: actor.userId });
+      await tx.insert(subscriptions).values({ id: newId, ...values, partnerId: await ownerForRow(tx, values), createdBy: actor.userId });
       const [after] = await tx.select().from(subscriptions).where(eq(subscriptions.id, newId));
       await writeAudit(tx, actorRef(actor), { action: "create", entity: "subscriptions", entityId: newId, after });
       return newId;
@@ -295,6 +296,7 @@ export async function markSubscriptionPaid(actor: Actor, id: string, opts: { pai
       countryCode: before.countryCode,
       streamId: before.streamId,
       subscriptionId: id,
+      partnerId: before.partnerId,
       notes: before.paidFrom ? `Paid from ${before.paidFrom}` : null,
       createdBy: actor.userId,
     });

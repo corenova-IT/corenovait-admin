@@ -39,10 +39,11 @@ function taskWhere(actor: Actor, partnerUserId: string | null) {
   const db = getDb();
   return and(
     eq(tasks.assigneeId, actor.userId),
+    eq(tasks.partnerId, partnerUserId),
     isNull(tasks.archivedAt),
     // a task with a project only counts while they are on that project
     or(isNull(tasks.projectId), employeeProjectsWhere(actor, tasks.projectId)),
-    // and only inside the streams of the partner they work for
+    // and only tasks that belong to the partner they work for, inside that partner's streams
     inArray(tasks.streamId, db.select({ id: streamPartnerStreams.streamId }).from(streamPartnerStreams).where(eq(streamPartnerStreams.userId, partnerUserId)))
   );
 }

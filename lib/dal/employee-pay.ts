@@ -59,7 +59,7 @@ export async function ensureMonthlyPay(db: Db | Tx, today?: string): Promise<num
     let m = p.startMonth && p.startMonth > floor ? p.startMonth : floor;
     while (m <= through) {
       if (!have.has(`${p.id}|${m}`)) {
-        toMake.push({ planId: p.id, employeeUserId: p.employeeUserId, period: m, streamId: p.streamId, countryCode: p.countryCode, amountMinor: p.amountMinor, currency: p.currency, fxRateToBase: p.fxRateToBase, status: "due", costDate: `${m}-01` });
+        toMake.push({ planId: p.id, employeeUserId: p.employeeUserId, partnerId: p.partnerId, period: m, streamId: p.streamId, countryCode: p.countryCode, amountMinor: p.amountMinor, currency: p.currency, fxRateToBase: p.fxRateToBase, status: "due", costDate: `${m}-01` });
       }
       m = addMonths(`${m}-01`, 1).slice(0, 7);
     }
@@ -150,9 +150,9 @@ export async function addPayPlan(actor: Actor, input: PayInput): Promise<string>
     ctx.assertWhere(streamId, v.countryCode);
     const startMonth = v.kind === "monthly" ? v.startMonth ?? today.slice(0, 7) : null;
     if (startMonth && startMonth > today.slice(0, 7)) throw new RuleError("Monthly pay can't start in a future month.");
-    await tx.insert(plans).values({ id, employeeUserId: v.employeeId, kind: v.kind, streamId, countryCode: v.countryCode, projectId, startMonth, ...money, createdBy: actor.userId });
+    await tx.insert(plans).values({ id, employeeUserId: v.employeeId, partnerId: ctx.partnerId, kind: v.kind, streamId, countryCode: v.countryCode, projectId, startMonth, ...money, createdBy: actor.userId });
     if (v.kind === "project") {
-      await tx.insert(records).values({ planId: id, employeeUserId: v.employeeId, period: "project", streamId, countryCode: v.countryCode, ...money, status: "due", costDate: null });
+      await tx.insert(records).values({ planId: id, employeeUserId: v.employeeId, partnerId: ctx.partnerId, period: "project", streamId, countryCode: v.countryCode, ...money, status: "due", costDate: null });
     }
     const [after] = await tx.select().from(plans).where(eq(plans.id, id));
     await writeAudit(tx, actorRef(actor), { action: "create", entity: "employee_pay_plans", entityId: v.employeeId, summary: `Set ${v.kind} pay for an employee`, before: null, after: { planId: id, ...planSummary(after) } });

@@ -74,7 +74,7 @@ export async function createMyExpense(actor: Actor, input: ExpenseInput, attachm
   const id = crypto.randomUUID();
   const file = attachment ? await saveUpload(actor, { module: "stream_partner", entityType: "expenses", entityId: id, ...attachment }) : null;
   await db.transaction(async (tx) => {
-    await tx.insert(expenses).values({ id, ...values, ...where, receiptFileId: file?.id ?? null, createdBy: actor.userId });
+    await tx.insert(expenses).values({ id, ...values, ...where, receiptFileId: file?.id ?? null, partnerId: actor.userId, createdBy: actor.userId });
     const [after] = await tx.select().from(expenses).where(eq(expenses.id, id));
     await writeAudit(tx, actorRef(actor), { action: "create", entity: "expenses", entityId: id, summary: `Added expense: ${values.vendor || values.category}`, after });
   });
@@ -181,7 +181,7 @@ export async function createMySubscription(actor: Actor, input: SubscriptionInpu
   values.category = await checkExpenseRefs(db, { category: values.category, ...where });
   const id = crypto.randomUUID();
   await db.transaction(async (tx) => {
-    await tx.insert(subscriptions).values({ id, ...values, ...where, responsibleUserId: null, createdBy: actor.userId });
+    await tx.insert(subscriptions).values({ id, ...values, ...where, responsibleUserId: null, partnerId: actor.userId, createdBy: actor.userId });
     const [after] = await tx.select().from(subscriptions).where(eq(subscriptions.id, id));
     await writeAudit(tx, actorRef(actor), { action: "create", entity: "subscriptions", entityId: id, summary: `Added subscription: ${values.vendor}`, after });
   });
@@ -242,6 +242,7 @@ export async function markMySubscriptionPaid(actor: Actor, id: string, opts: { p
       streamId: before.streamId,
       subscriptionId: id,
       notes: before.paidFrom ? `Paid from ${before.paidFrom}` : null,
+      partnerId: actor.userId,
       createdBy: actor.userId,
     });
     const next = nextCycleDate(before.nextDueDate, before.billingCycle);
@@ -316,7 +317,7 @@ export async function createMyTask(actor: Actor, input: MyTaskInput): Promise<st
   const values = await taskValues(db, actor, input);
   const id = crypto.randomUUID();
   await db.transaction(async (tx) => {
-    await tx.insert(tasks).values({ id, ...values, completedAt: values.status === "done" ? new Date() : null, createdBy: actor.userId });
+    await tx.insert(tasks).values({ id, ...values, partnerId: actor.userId, completedAt: values.status === "done" ? new Date() : null, createdBy: actor.userId });
     const [after] = await tx.select().from(tasks).where(eq(tasks.id, id));
     await writeAudit(tx, actorRef(actor), { action: "create", entity: "tasks", entityId: id, summary: `Added task: ${values.title}`, after });
   });

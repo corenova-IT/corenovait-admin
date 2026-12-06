@@ -340,6 +340,10 @@ export const projects = mysqlTable(
       .notNull()
       .references(() => streams.id),
     name: varchar("name", { length: 120 }).notNull(),
+    /** the partner this belongs to; null = company/admin only. Several partners can share a stream and country, and each sees only their own rows (lib/dal/scope.ts). */
+    partnerId: userRef("partner_id").references(() => users.id),
+    /** computed by MySQL: partner_id, or '' for an admin project, so a name is unique per partner */
+    partnerKey: varchar("partner_key", { length: 36 }).generatedAlwaysAs(sql`coalesce(\`partner_id\`, '')`, { mode: "stored" }),
     active: boolean("active").notNull().default(true),
     /** the kind of work (niche and sub-category) */
     nicheId: int("niche_id").references(() => niches.id),
@@ -376,7 +380,7 @@ export const projects = mysqlTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("projects_stream_name_uq").on(t.streamId, t.name), index("projects_status_idx").on(t.status)]
+  (t) => [uniqueIndex("projects_stream_partner_name_uq").on(t.streamId, t.name, t.partnerKey), index("projects_status_idx").on(t.status), index("projects_partner_idx").on(t.partnerId)]
 );
 
 /**
@@ -415,15 +419,14 @@ export const projectHiddenFrom = mysqlTable(
 );
 
 /**
- * Partners (the "Partner" preset): which streams a partner runs.
- * The primary key on stream_id is what makes "one stream belongs to at most one
- * partner" true even if two admins assign it at the same moment.
+ * Partners (the "Partner" preset): which streams a partner runs. Any number of partners can run the same stream;
+ * what each one sees is decided by the partner_id on every row (lib/dal/scope.ts), not by the stream.
  */
 export const streamPartnerStreams = mysqlTable(
   "stream_partner_streams",
   {
     streamId: int("stream_id")
-      .primaryKey()
+      .notNull()
       .references(() => streams.id),
     userId: userRef("user_id")
       .notNull()
@@ -431,7 +434,7 @@ export const streamPartnerStreams = mysqlTable(
     assignedBy: userRef("assigned_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
-  (t) => [index("sps_user_idx").on(t.userId)]
+  (t) => [primaryKey({ columns: [t.streamId, t.userId] }), index("sps_user_idx").on(t.userId), index("sps_stream_idx").on(t.streamId)]
 );
 
 /** Which countries a partner may see. No rows = they see nothing at all. */
@@ -532,6 +535,8 @@ export const employeePayPlans = mysqlTable(
       .notNull()
       .references(() => users.id),
     kind: mysqlEnum("kind", ["monthly", "project"]).notNull(),
+    /** the partner this belongs to; null = company/admin only. Several partners can share a stream and country, and each sees only their own rows (lib/dal/scope.ts). */
+    partnerId: userRef("partner_id").references(() => users.id),
     streamId: int("stream_id")
       .notNull()
       .references(() => streams.id),
@@ -552,6 +557,7 @@ export const employeePayPlans = mysqlTable(
   (t) => [
     index("pay_plan_employee_idx").on(t.employeeUserId),
     index("pay_plan_stream_idx").on(t.streamId, t.countryCode),
+    index("pay_plan_partner_idx").on(t.partnerId),
     check("pay_plan_amount_chk", sql`${t.amountMinor} > 0`),
     check("pay_plan_rate_chk", sql`${t.fxRateToBase} > 0`),
     check("pay_plan_currency_chk", sql`${t.currency} regexp '^[A-Z]{3}$'`),
@@ -574,6 +580,8 @@ export const employeePayRecords = mysqlTable(
       .notNull()
       .references(() => users.id),
     period: varchar("period", { length: 10 }).notNull(),
+    /** the partner this belongs to; null = company/admin only. Several partners can share a stream and country, and each sees only their own rows (lib/dal/scope.ts). */
+    partnerId: userRef("partner_id").references(() => users.id),
     streamId: int("stream_id")
       .notNull()
       .references(() => streams.id),
@@ -591,6 +599,7 @@ export const employeePayRecords = mysqlTable(
     uniqueIndex("pay_record_plan_period_uq").on(t.planId, t.period),
     index("pay_record_cost_idx").on(t.streamId, t.countryCode, t.costDate),
     index("pay_record_employee_idx").on(t.employeeUserId),
+    index("pay_record_partner_idx").on(t.partnerId),
   ]
 );
 
@@ -630,6 +639,8 @@ export const incomeEntries = mysqlTable(
   {
     id: id(),
     entryDate: date("entry_date", { mode: "string" }).notNull(),
+    /** the partner this belongs to; null = company/admin only. Several partners can share a stream and country, and each sees only their own rows (lib/dal/scope.ts). */
+    partnerId: userRef("partner_id").references(() => users.id),
     streamId: int("stream_id")
       .notNull()
       .references(() => streams.id),
@@ -664,6 +675,7 @@ export const incomeEntries = mysqlTable(
   (t) => [
     index("income_date_idx").on(t.entryDate),
     index("income_created_by_idx").on(t.createdBy),
+    index("income_partner_idx").on(t.partnerId),
     index("income_rep_idx").on(t.representativeId),
     index("income_project_idx").on(t.projectId),
     index("income_status_idx").on(t.status),
@@ -730,6 +742,8 @@ export const expenses = mysqlTable(
   {
     id: id(),
     expenseDate: date("expense_date", { mode: "string" }).notNull(),
+    /** the partner this belongs to; null = company/admin only. Several partners can share a stream and country, and each sees only their own rows (lib/dal/scope.ts). */
+    partnerId: userRef("partner_id").references(() => users.id),
     category: varchar("category", { length: 80 }).notNull(),
     vendor: varchar("vendor", { length: 200 }).notNull().default(""),
     description: varchar("description", { length: 500 }).notNull().default(""),
@@ -759,6 +773,7 @@ export const expenses = mysqlTable(
     index("expense_stream_country_idx").on(t.streamId, t.countryCode),
     index("expense_project_idx").on(t.projectId),
     index("expense_created_by_idx").on(t.createdBy),
+    index("expense_partner_idx").on(t.partnerId),
     index("expense_category_idx").on(t.category),
     index("expense_country_date_idx").on(t.countryCode, t.expenseDate),
     check("expense_amount_chk", sql`${t.amountMinor} > 0`),
@@ -776,6 +791,8 @@ export const subscriptions = mysqlTable(
   {
     id: id(),
     vendor: varchar("vendor", { length: 200 }).notNull(),
+    /** the partner this belongs to; null = company/admin only. Several partners can share a stream and country, and each sees only their own rows (lib/dal/scope.ts). */
+    partnerId: userRef("partner_id").references(() => users.id),
     category: varchar("category", { length: 80 }).notNull(),
     description: varchar("description", { length: 500 }).notNull().default(""),
     ...money,
@@ -804,6 +821,7 @@ export const subscriptions = mysqlTable(
     index("sub_due_idx").on(t.status, t.nextDueDate),
     index("sub_stream_country_idx").on(t.streamId, t.countryCode),
     index("sub_created_by_idx").on(t.createdBy),
+    index("sub_partner_idx").on(t.partnerId),
     check("sub_amount_chk", sql`${t.amountMinor} > 0`),
     check("sub_rate_chk", sql`${t.fxRateToBase} > 0`),
     check("sub_currency_chk", sql`${t.currency} regexp '^[A-Z]{3}$'`),
@@ -999,6 +1017,8 @@ export const tasks = mysqlTable(
   {
     id: id(),
     title: varchar("title", { length: 200 }).notNull(),
+    /** the partner this belongs to; null = company/admin only. Several partners can share a stream and country, and each sees only their own rows (lib/dal/scope.ts). */
+    partnerId: userRef("partner_id").references(() => users.id),
     description: text("description"),
     status: mysqlEnum("status", ["todo", "in_progress", "review", "done"]).notNull().default("todo"),
     priority: mysqlEnum("priority", ["low", "medium", "high", "urgent"]).notNull().default("medium"),
@@ -1027,6 +1047,7 @@ export const tasks = mysqlTable(
     index("task_due_idx").on(t.dueDate),
     index("task_status_due_idx").on(t.status, t.dueDate),
     index("task_created_by_idx").on(t.createdBy),
+    index("task_partner_idx").on(t.partnerId),
   ]
 );
 

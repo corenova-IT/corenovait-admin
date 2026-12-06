@@ -51,13 +51,13 @@ beforeAll(async () => {
   await fin.createIncome(owner, inc({ amount: "70", streamId: S.fiverr, countryCode: "AU" }));
   await fin.createIncome(owner, inc({ amount: "5000", entryDate: addDays(today(), -400) })); // outside the period
   await t.db.insert(t.schema.expenses).values([
-    { id: crypto.randomUUID(), expenseDate: today(), category: "Software", vendor: "V", amountMinor: 2500, currency: "AUD", fxRateToBase: "1", createdBy: ids.owner, streamId: S.upwork, countryCode: "GB" },
-    { id: crypto.randomUUID(), expenseDate: today(), category: "Software", vendor: "V", amountMinor: 9_999_000, currency: "AUD", fxRateToBase: "1", createdBy: ids.owner, streamId: S.upwork, countryCode: "GB", archivedAt: new Date() },
+    { id: crypto.randomUUID(), expenseDate: today(), category: "Software", vendor: "V", amountMinor: 2500, currency: "AUD", fxRateToBase: "1", createdBy: ids.owner, partnerId: ids.a, streamId: S.upwork, countryCode: "GB" },
+    { id: crypto.randomUUID(), expenseDate: today(), category: "Software", vendor: "V", amountMinor: 9_999_000, currency: "AUD", fxRateToBase: "1", createdBy: ids.owner, partnerId: ids.a, streamId: S.upwork, countryCode: "GB", archivedAt: new Date() },
   ]);
   await t.db.insert(t.schema.tasks).values([
-    { id: crypto.randomUUID(), title: "Open1", createdBy: ids.owner, streamId: S.upwork, dueDate: addDays(today(), -2) },
-    { id: crypto.randomUUID(), title: "Done1", createdBy: ids.owner, streamId: S.upwork, status: "done" as const },
-    { id: crypto.randomUUID(), title: "HiddenTask", createdBy: ids.owner, streamId: S.upwork, projectId: hiddenProject },
+    { id: crypto.randomUUID(), title: "Open1", createdBy: ids.owner, partnerId: ids.a, streamId: S.upwork, dueDate: addDays(today(), -2) },
+    { id: crypto.randomUUID(), title: "Done1", createdBy: ids.owner, partnerId: ids.a, streamId: S.upwork, status: "done" as const },
+    { id: crypto.randomUUID(), title: "HiddenTask", createdBy: ids.owner, partnerId: ids.a, streamId: S.upwork, projectId: hiddenProject },
   ]);
 });
 afterAll(() => t?.cleanup());

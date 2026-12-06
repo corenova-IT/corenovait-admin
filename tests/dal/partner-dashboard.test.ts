@@ -57,33 +57,33 @@ beforeAll(async () => {
   await fin.createIncome(owner, inc({ amount: "5000", streamId: S.fiverr, countryCode: "AU" })); // B's
   await fin.createIncome(owner, inc({ amount: "20", entryDate: "2020-01-15" })); //  A: old month, counts in totals only
 
-  const exp = (over: Record<string, unknown>) => ({ id: crypto.randomUUID(), expenseDate: today(), category: "Software", vendor: "V", amountMinor: 1000, currency: "AUD", fxRateToBase: "1", createdBy: ids.owner, streamId: S.upwork, countryCode: "GB", ...over });
+  const exp = (over: Record<string, unknown>) => ({ id: crypto.randomUUID(), expenseDate: today(), category: "Software", vendor: "V", amountMinor: 1000, currency: "AUD", fxRateToBase: "1", createdBy: ids.owner, partnerId: ids.a as string | null, streamId: S.upwork, countryCode: "GB", ...over });
   await t.db.insert(t.schema.expenses).values([
     exp({ amountMinor: 4000 }), //                                   A counts
     exp({ amountMinor: 8_000_000, archivedAt: new Date() }), //      archived: never
     exp({ amountMinor: 9_000_000, countryCode: null }), //           no country: never
-    exp({ amountMinor: 9_100_000, streamId: null }), //              company-wide: never
-    exp({ amountMinor: 3000, streamId: S.fiverr, countryCode: "AU" }), // B's
+    exp({ amountMinor: 9_100_000, streamId: null, partnerId: null }), //              company-wide: never
+    exp({ amountMinor: 3000, streamId: S.fiverr, countryCode: "AU", partnerId: ids.b }), // B's
   ]);
 
-  const sub = (over: Record<string, unknown>) => ({ id: crypto.randomUUID(), vendor: "Tool", category: "Software", amountMinor: 2000, currency: "GBP", fxRateToBase: "2", billingCycle: "monthly" as const, nextDueDate: daysFromNow(5), status: "active" as const, createdBy: ids.owner, streamId: S.upwork, countryCode: "GB", ...over });
+  const sub = (over: Record<string, unknown>) => ({ id: crypto.randomUUID(), vendor: "Tool", category: "Software", amountMinor: 2000, currency: "GBP", fxRateToBase: "2", billingCycle: "monthly" as const, nextDueDate: daysFromNow(5), status: "active" as const, createdBy: ids.owner, partnerId: ids.a as string | null, streamId: S.upwork, countryCode: "GB", ...over });
   await t.db.insert(t.schema.subscriptions).values([
     sub({ vendor: "MineSoon" }),
     sub({ vendor: "MineLater", nextDueDate: daysFromNow(90) }),
     sub({ vendor: "Paused", status: "paused" }),
-    sub({ vendor: "TheirsB", streamId: S.fiverr, countryCode: "AU" }),
-    sub({ vendor: "CompanyWide", streamId: null }),
+    sub({ vendor: "TheirsB", streamId: S.fiverr, countryCode: "AU", partnerId: ids.b }),
+    sub({ vendor: "CompanyWide", streamId: null, partnerId: null }),
   ]);
 
-  const task = (over: Record<string, unknown>) => ({ id: crypto.randomUUID(), title: "T", createdBy: ids.owner, streamId: S.upwork, status: "todo" as const, ...over });
+  const task = (over: Record<string, unknown>) => ({ id: crypto.randomUUID(), title: "T", createdBy: ids.owner, partnerId: ids.a as string | null, streamId: S.upwork, status: "todo" as const, ...over });
   await t.db.insert(t.schema.tasks).values([
     task({ title: "OverdueMine", dueDate: daysFromNow(-3) }),
     task({ title: "SoonMine", dueDate: daysFromNow(2) }),
     task({ title: "DoneMine", status: "done", dueDate: daysFromNow(-9) }),
     task({ title: "ArchivedMine", archivedAt: new Date() }),
     task({ title: "InHiddenProject", projectId: hiddenProject }),
-    task({ title: "TheirsB", streamId: S.fiverr }),
-    task({ title: "CompanyTask", streamId: null }),
+    task({ title: "TheirsB", streamId: S.fiverr, partnerId: ids.b }),
+    task({ title: "CompanyTask", streamId: null, partnerId: null }),
   ]);
 });
 afterAll(() => t?.cleanup());
@@ -156,8 +156,12 @@ describe("My dashboard", () => {
   it("follows an assignment change on the partner's next request", async () => {
     const owner = await as(ids.owner);
     await assign.setAssignments(owner, { userId: ids.a, streamIds: [S.upwork], countryCodes: ["AU"] });
+    // the AU income entered before had no partner (nobody ran Upwork in AU then), so adding AU does not pull it in
+    expect((await dash.myDashboard(await as(ids.a))).overall.revenueTotalBaseMinor).toBe(0);
+    // money the admin enters for Upwork in AU from now on belongs to the one partner who runs it
+    await fin.createIncome(owner, { entryDate: today(), streamId: S.upwork, countryCode: "AU", client: "C", amount: "10", currency: "AUD", fxRate: "1", status: "paid" });
     const d = await dash.myDashboard(await as(ids.a));
-    expect(d.overall.revenueTotalBaseMinor).toBe(600_000); // the AU income on their stream now matches
+    expect(d.overall.revenueTotalBaseMinor).toBe(1_000);
     expect(d.overall.costsTotalBaseMinor).toBe(0);
     await assign.setAssignments(owner, { userId: ids.a, streamIds: [S.upwork], countryCodes: ["GB"] });
   });

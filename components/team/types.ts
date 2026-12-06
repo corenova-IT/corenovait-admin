@@ -30,9 +30,9 @@ export type Preset = {
   memberCount: number;
 };
 
-/** Streams and countries a partner can be given (a stream shows who it already belongs to). */
+/** Streams and countries a partner can be given (a stream shows who else runs it). */
 export type AssignmentOptions = {
-  streams: Array<{ id: number; name: string; active: boolean; partnerUserId: string | null; partnerName: string | null }>;
+  streams: Array<{ id: number; name: string; active: boolean; partners: Array<{ id: string; name: string }> }>;
   countries: Array<{ code: string; name: string }>;
 };
 export type PartnerAssignment = { streamIds: number[]; countryCodes: string[] };

@@ -175,7 +175,7 @@ export async function createMyProject(actor: Actor, input: { streamId: number; n
     getDb().transaction(async (tx) => {
       const d = await resolveDetails(tx, actor, input);
       const info = await infoValues(tx, input);
-      await tx.insert(projects).values({ id, streamId, name, createdBy: actor.userId, ...d, ...info });
+      await tx.insert(projects).values({ id, streamId, name, partnerId: actor.userId, createdBy: actor.userId, ...d, ...info });
       await leadIsMember(tx, actor, id, d.leadUserId);
       await rememberOptions(tx, actor, toRemember(info));
       await writeAudit(tx, actorRef(actor), { action: "create", entity: "partner_projects", entityId: id, summary: `Added project: ${name}`, after: { name, streamId, active: true, teamVisible: false, ...d, ...info } });
@@ -285,9 +285,14 @@ export async function setProjectMembersAsAdmin(actor: Actor, projectId: string, 
   await getDb().transaction(async (tx) => {
     const [p] = await tx.select().from(projects).where(eq(projects.id, projectId)).for("update");
     if (!p) throw new RuleError("That project no longer exists.");
-    const [holder] = await tx.select({ userId: streamPartnerStreams.userId }).from(streamPartnerStreams).where(eq(streamPartnerStreams.streamId, p.streamId));
-    if (!holder) throw new RuleError("That project's stream has no partner, so it has no employees to add.");
-    await applyMembers(tx, actor, p, holder.userId, employeeIds);
+    // the project's own partner; a project with none falls back to the partner running its stream, if there is only one
+    let ownerId = p.partnerId;
+    if (!ownerId) {
+      const holders = await tx.select({ userId: streamPartnerStreams.userId }).from(streamPartnerStreams).where(eq(streamPartnerStreams.streamId, p.streamId));
+      if (holders.length === 1) ownerId = holders[0].userId;
+    }
+    if (!ownerId) throw new RuleError("That project has no partner, so it has no employees to add.");
+    await applyMembers(tx, actor, p, ownerId, employeeIds);
   });
 }
 

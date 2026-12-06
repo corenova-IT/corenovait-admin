@@ -85,10 +85,10 @@ async function loadPartners(db: Db | Tx) {
 }
 
 /** Narrows an assignment to the chosen stream and/or country; null when the partner doesn't have it. */
-function narrow(a: PartnerAssignment, f: PartnerFilters): PartnerAssignment | null {
+function narrow(partnerId: string, a: PartnerAssignment, f: PartnerFilters): Assignment | null {
   if (f.stream && !a.streamIds.includes(f.stream)) return null;
   if (f.country && !a.countryCodes.includes(f.country)) return null;
-  return { streamIds: f.stream ? [f.stream] : a.streamIds, countryCodes: f.country ? [f.country] : a.countryCodes };
+  return { partnerId, streamIds: f.stream ? [f.stream] : a.streamIds, countryCodes: f.country ? [f.country] : a.countryCodes };
 }
 
 export async function listPartners(actor: Actor, raw: PartnerFilters = {}): Promise<{ baseCurrency: string; from: string; to: string; rows: PartnerRow[]; options: AssignmentOptions }> {
@@ -99,7 +99,7 @@ export async function listPartners(actor: Actor, raw: PartnerFilters = {}): Prom
   let baseCurrency = "AUD";
   const rows: PartnerRow[] = [];
   for (const p of partners) {
-    const a = narrow(p.assignment, f);
+    const a = narrow(p.id, p.assignment, f);
     if (!a) continue;
     const scope = { ...a, hasData: a.streamIds.length > 0 && a.countryCodes.length > 0 };
     const d = await computeDashboard(db, scope, adminConds(db, actor, a), { from, to });
@@ -159,7 +159,7 @@ export async function partnerDetail(actor: Actor, userId: string, raw: PartnerFi
   const [{ from, to }, partners] = await Promise.all([period(db, f), loadPartners(db)]);
   const p = partners.find((x) => x.id === userId);
   if (!p) throw new NotFound(); // not a partner, or no such person: the same answer
-  const a: PartnerAssignment = p.assignment;
+  const a: Assignment = { ...p.assignment, partnerId: p.id };
   const scope = { ...a, hasData: a.streamIds.length > 0 && a.countryCodes.length > 0 };
   const conds = adminConds(db, actor, a);
   const dashboard = await computeDashboard(db, scope, conds, { from, to });
